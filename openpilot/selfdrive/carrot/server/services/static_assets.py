@@ -60,6 +60,10 @@ def create_static_cache_middleware(web_dir: str) -> Middleware:
       )
       if has_current_version:
         response.headers.setdefault("Cache-Control", f"public, max-age={_ONE_YEAR}, immutable")
+      else:
+        # 无指纹/指纹已过期的 js、css 必须每次回源验证：否则浏览器按 Last-Modified
+        # 做启发式缓存（通常是文件年龄的 10%，可达数天），脚本改了用户刷新也拿不到新版。
+        response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
   return static_cache_middleware

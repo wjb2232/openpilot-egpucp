@@ -21,6 +21,7 @@ from openpilot.selfdrive.navd import amap_route
 from openpilot.selfdrive.carrot.amapnavi import nav_plan
 from ..config import WEB_DIR
 from ..services.params import get_param_value, set_param_value
+from ..services.static_assets import fingerprint_static_asset
 from openpilot.selfdrive.navigation.preview import PREVIEW_PATH, WEB_DEMAND_PATH, preview_fresh, preview_reason
 from . import nav_search
 
@@ -70,7 +71,13 @@ def _effective_provider():
 
 
 async def page(request):
-  return web.FileResponse(str(Path(WEB_DIR) / 'navigation.html'), headers={'Cache-Control': 'no-cache'})
+  # navigation.html 是手写静态页, 不经过构建期指纹替换; 这里动态给脚本地址加内容
+  # 指纹, 避免浏览器按启发式规则缓存旧脚本, 页面改版后刷新看不到新版交互。
+  html = (Path(WEB_DIR) / 'navigation.html').read_text(encoding='utf-8')
+  fingerprint = fingerprint_static_asset(WEB_DIR, '/js/pages/navigation_map.js')
+  if fingerprint:
+    html = html.replace('/js/pages/navigation_map.js', f'/js/pages/navigation_map.js?v={fingerprint}')
+  return web.Response(text=html, content_type='text/html', headers={'Cache-Control': 'no-cache'})
 
 
 async def search(request):
