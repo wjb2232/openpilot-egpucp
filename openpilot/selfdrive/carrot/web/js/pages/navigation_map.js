@@ -30,7 +30,9 @@
         body:JSON.stringify({...place, strategy:item.strategy, route_index:item.route_index})});
       current(value);
       $("candidates").replaceChildren();
-      $("status").textContent = tr("경로를 선택했습니다. GPS와 지도 데이터를 기다립니다.", "Route selected. Waiting for GPS and map data.");
+      // 一次性提示: 地图一旦 ready 就由 refresh() 清空, 避免被误读成"卡在等待".
+      $("status").textContent = tr(`${item.label} 경로를 선택했습니다.`, `Route selected: ${item.label}.`);
+      $("status").dataset.transient = "1";
     } catch (error) { $("status").textContent = error.message; }
   }
 
@@ -111,6 +113,7 @@
           const next = URL.createObjectURL(await response.blob());
           $("map").src = next; if (imageUrl) URL.revokeObjectURL(imageUrl); imageUrl = next;
           $("map").hidden = false; $("mapStatus").hidden = true;
+          if ($("status").dataset.transient === "1") { $("status").textContent = ""; delete $("status").dataset.transient; }
         } else {
           waiting(reasons[reason] || reasons.waiting);
         }
