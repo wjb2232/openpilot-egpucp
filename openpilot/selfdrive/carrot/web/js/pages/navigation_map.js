@@ -15,6 +15,51 @@
     return value;
   }
   function current(value) { $("current").textContent = value.destination?.place_name || tr("현재 목적지 없음", "No current destination"); }
+
+  // 高德式候选路线：点搜索结果后先拉三条方案（最快/最短/躲避拥堵），点选一条才下发目的地。
+  // 候选接口失败时回退为直接按默认路线设置，和 8088 导航搜索页的行为保持一致。
+  function routeMeta(item) {
+    const parts = [`${(item.distance / 1000).toFixed(1)} km`, `${Math.round(item.duration / 60)}${tr("분", " min")}`];
+    if (item.tolls) parts.push(`¥${Math.round(item.tolls)}`);
+    return parts.join(" · ");
+  }
+
+  async function chooseRoute(place, item) {
+    try {
+      const value = await api("destination", {method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({...place, strategy:item.strategy, route_index:item.route_index})});
+      current(value);
+      $("candidates").replaceChildren();
+      $("status").textContent = tr("경로를 선택했습니다. GPS와 지도 데이터를 기다립니다.", "Route selected. Waiting for GPS and map data.");
+    } catch (error) { $("status").textContent = error.message; }
+  }
+
+  async function showCandidates(place) {
+    $("candidates").replaceChildren();
+    $("status").textContent = tr("후보 경로를 조회하는 중입니다. 광역 경로는 느릴 수 있습니다…", "Looking up route options. Cross-region routes can be slow…");
+    try {
+      const value = await api(`candidates?destination=${place.latitude},${place.longitude}`);
+      const items = value.candidates || [];
+      if (!items.length) throw new Error(tr("후보 경로 없음", "No route options"));
+      for (const item of items) {
+        const row = document.createElement("li"), button = document.createElement("button");
+        const name = document.createElement("strong"), meta = document.createElement("span");
+        name.textContent = item.label;
+        meta.className = "meta";
+        meta.textContent = routeMeta(item);
+        button.append(name, meta);
+        button.addEventListener("click", () => chooseRoute(place, item));
+        row.append(button); $("candidates").append(row);
+      }
+      $("status").textContent = tr(`${items.length}개의 후보 경로가 있습니다. 하나를 선택하세요.`, `${items.length} route options. Pick one to start navigation.`);
+    } catch (error) {
+      $("status").textContent = error.message + tr(" 기본 경로로 설정합니다.", ", using the default route.");
+      try {
+        current(await api("destination", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(place)}));
+      } catch (fallbackError) { $("status").textContent = fallbackError.message; }
+    }
+  }
+
   $("form").addEventListener("submit", async (event) => {
     event.preventDefault(); $("search").disabled = true; $("results").replaceChildren();
     $("status").textContent = tr("검색 중…", "Searching…");
@@ -25,9 +70,7 @@
         button.textContent = place.place_name;
         button.addEventListener("click", async () => {
           button.disabled = true;
-          try { current(await api("destination", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(place)}));
-            $("status").textContent = tr("현재 주행 목적지로 설정했습니다. GPS와 지도 수신을 기다립니다.", "Destination set for this drive. Waiting for GPS and map data.");
-          } catch (error) { $("status").textContent = error.message; }
+          try { await showCandidates(place); }
           finally { button.disabled = false; }
         }); row.append(button); $("results").append(row);
       }
@@ -35,7 +78,10 @@
     } catch (error) { $("status").textContent = error.message; }
     finally { $("search").disabled = false; }
   });
-  $("clear").addEventListener("click", async () => { try { current(await api("destination", {method:"DELETE"})); $("status").textContent = ""; } catch (error) { $("status").textContent = error.message; } });
+  $("clear").addEventListener("click", async () => {
+    $("candidates").replaceChildren();
+    try { current(await api("destination", {method:"DELETE"})); $("status").textContent = ""; } catch (error) { $("status").textContent = error.message; }
+  });
   api("destination").then(current).catch((error) => { $("status").textContent = error.message; });
   let imageUrl;
   function waiting(message) {
