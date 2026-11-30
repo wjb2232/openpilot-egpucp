@@ -421,10 +421,15 @@ class CarrotMan:
           next_broadcast_time = now + (BROADCAST_REMOTE_INTERVAL if remote_addr is not None else BROADCAST_INTERVAL)
           try:
             self.broadcast_ip = self.get_broadcast_address() if remote_addr is None else remote_addr[0]
-            if not PC:
-              ip_address = socket.gethostbyname(socket.gethostname())
-            else:
-              ip_address = self.get_local_ip()
+            # 先走默认路由探测拿真实网卡地址; 设备上原来直接用 hostname 解析,
+            # Debian 常把主机名映射到 127.0.1.1, 写进 NetworkAddress 后 UI 与手机
+            # App 拿到的连接地址就是回环地址, 表现为"已连接但永远没有画面"。
+            ip_address = self.get_local_ip()
+            if not ip_address or ip_address.startswith("127."):
+              try:
+                ip_address = socket.gethostbyname(socket.gethostname())
+              except OSError:
+                ip_address = None
             if ip_address is None:
               raise OSError(errno.ENETUNREACH, "Network is unreachable")
             if ip_address != self.ip_address:
