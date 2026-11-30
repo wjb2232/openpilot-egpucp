@@ -112,13 +112,27 @@ def detect_advertise_ip(bind_host: str) -> str:
     probe.close()
 
 
+def _interface_is_live(name: str) -> bool:
+  """网卡是否真的有载波。NO-CARRIER 的接口(如未接 USB 的 l4tbr0) flags 仍是 UP,
+  psutil 的 isup 识别不出来, 必须看 operstate; 读不到时保持旧行为不过滤。"""
+  try:
+    with open(f"/sys/class/net/{name}/operstate", encoding="ascii") as handle:
+      return handle.read().strip() in ("up", "unknown")
+  except OSError:
+    return True
+
+
 def _interface_ipv4_addresses() -> tuple[tuple[str, str | None, str | None], ...]:
   try:
     import psutil
   except ImportError:
     return ()
+  # 只广告活着的接口: 台架 l4tbr0(192.168.55.1) 无载波时仍会被广播出去, 手机 App
+  # 选到它会连不可达地址, 表现为"App 显示已连接但永远没有画面"。
   addresses = []
-  for interface_addresses in psutil.net_if_addrs().values():
+  for name, interface_addresses in psutil.net_if_addrs().items():
+    if name != "lo" and not _interface_is_live(name):
+      continue
     for address in interface_addresses:
       if address.family != socket.AF_INET or address.address.startswith("127."):
         continue
