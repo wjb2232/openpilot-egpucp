@@ -16,6 +16,67 @@
   }
   function current(value) { $("current").textContent = value.destination?.place_name || tr("현재 목적지 없음", "No current destination"); }
 
+  // 整条路线地图：车机那张 256px 预览图只覆盖车周约 256m，这里用 Leaflet + 高德瓦片
+  // 画出完整候选路线（跨省可达上千公里），与 8088 导航搜索页同款。
+  const ROUTE_COLORS = {0: "#1677ff", 1: "#00b96b", 2: "#faad14"};
+  let routeMap = null, routeLayer = null, pendingPlace = null;
+
+  // 高德瓦片是 GCJ-02，候选路线是 WGS84，画线前必须偏移，否则路线和道路差几百米。
+  const GCJ_A = 6378245.0, GCJ_EE = 0.00669342162296594323;
+  function gcjLat(x, y) {
+    let ret = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+    ret += (20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2 / 3;
+    ret += (20 * Math.sin(y * Math.PI) + 40 * Math.sin(y / 3 * Math.PI)) * 2 / 3;
+    ret += (160 * Math.sin(y / 12 * Math.PI) + 320 * Math.sin(y * Math.PI / 30)) * 2 / 3;
+    return ret;
+  }
+  function gcjLng(x, y) {
+    let ret = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+    ret += (20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2 / 3;
+    ret += (20 * Math.sin(x * Math.PI) + 40 * Math.sin(x / 3 * Math.PI)) * 2 / 3;
+    ret += (150 * Math.sin(x / 12 * Math.PI) + 300 * Math.sin(x / 30 * Math.PI)) * 2 / 3;
+    return ret;
+  }
+  function wgs84ToLeaflet(lng, lat) {
+    if (lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271) return [lat, lng];
+    let dlat = gcjLat(lng - 105, lat - 35), dlng = gcjLng(lng - 105, lat - 35);
+    const radlat = lat / 180 * Math.PI;
+    const magic = 1 - GCJ_EE * Math.sin(radlat) * Math.sin(radlat), sqrtmagic = Math.sqrt(magic);
+    dlat = (dlat * 180) / ((GCJ_A * (1 - GCJ_EE)) / (magic * sqrtmagic) * Math.PI);
+    dlng = (dlng * 180) / (GCJ_A / sqrtmagic * Math.cos(radlat) * Math.PI);
+    return [lat + dlat, lng + dlng];
+  }
+
+  function showRouteMap(items) {
+    if (typeof L === "undefined") return;  // vendor 没加载出来时不影响卡片与下发
+    const box = $("routeMap");
+    box.hidden = false;
+    if (!routeMap) {
+      routeMap = L.map(box, {attributionControl: false});
+      L.tileLayer("https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
+        {subdomains: "1234", maxZoom: 18, minZoom: 3}).addTo(routeMap);
+      routeLayer = L.layerGroup().addTo(routeMap);
+    }
+    routeMap.invalidateSize();
+    routeLayer.clearLayers();
+    let bounds = null, endpoints = null;
+    items.forEach((item, index) => {
+      const latlngs = (item.points || []).map((p) => wgs84ToLeaflet(p[0], p[1]));
+      if (latlngs.length < 2) return;
+      latlngs.forEach((ll) => { bounds = bounds ? bounds.extend(ll) : L.latLngBounds(ll, ll); });
+      if (!endpoints) endpoints = [latlngs[0], latlngs[latlngs.length - 1]];
+      const line = L.polyline(latlngs, {color: ROUTE_COLORS[item.route_index] || ROUTE_COLORS[index] || "#1677ff",
+        weight: 6, opacity: 0.9}).addTo(routeLayer);
+      line.bindTooltip(`${item.label} · ${(item.distance / 1000).toFixed(1)} km`, {sticky: true});
+      line.on("click", () => { if (pendingPlace) chooseRoute(pendingPlace, item); });
+    });
+    if (endpoints) {
+      L.circleMarker(endpoints[0], {radius: 7, color: "#fff", weight: 2, fillColor: "#2ecc71", fillOpacity: 1}).addTo(routeLayer);
+      L.circleMarker(endpoints[1], {radius: 7, color: "#fff", weight: 2, fillColor: "#ff4d4f", fillOpacity: 1}).addTo(routeLayer);
+    }
+    if (bounds) routeMap.fitBounds(bounds, {padding: [24, 24], animate: false});
+  }
+
   // 高德式候选路线：点搜索结果后先拉三条方案（最快/最短/躲避拥堵），点选一条才下发目的地。
   // 候选接口失败时回退为直接按默认路线设置，和 8088 导航搜索页的行为保持一致。
   function routeMeta(item) {
@@ -37,6 +98,7 @@
   }
 
   async function showCandidates(place) {
+    pendingPlace = place;
     $("candidates").replaceChildren();
     $("status").textContent = tr("후보 경로를 조회하는 중입니다. 광역 경로는 느릴 수 있습니다…", "Looking up route options. Cross-region routes can be slow…");
     try {
@@ -54,6 +116,7 @@
         row.append(button); $("candidates").append(row);
       }
       $("status").textContent = tr(`${items.length}개의 후보 경로가 있습니다. 하나를 선택하세요.`, `${items.length} route options. Pick one to start navigation.`);
+      showRouteMap(items);
     } catch (error) {
       $("status").textContent = error.message + tr(" 기본 경로로 설정합니다.", ", using the default route.");
       try {

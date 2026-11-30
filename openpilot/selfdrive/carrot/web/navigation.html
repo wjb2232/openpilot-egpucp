@@ -14,11 +14,15 @@ ul{padding:0}.map-frame{position:relative;aspect-ratio:1;background:#10151c}#map
 /* 候选路线卡片：与 8088 导航搜索页一致，点选一条才下发 */
 #candidates{margin:0}#candidates li{margin:8px 0}#candidates button{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
 #candidates strong{font-weight:600}#candidates .meta{color:#aab7c6;font-size:14px}
+/* 整条路线地图：候选路线可点选，缩放到完整路线范围 */
+#routeMap{height:320px;border-radius:12px;margin-top:12px;background:#10151c}
+#routeMap[hidden]{display:none}
 @media(max-width:700px){.layout{grid-template-columns:1fr}main{padding:14px}}
-</style></head><body><main><header><h1 id="title">Carrot 내비게이션</h1><a href="/">Carrot Web ↗</a></header>
+</style><link rel="stylesheet" href="/css/vendor/leaflet/leaflet.css"></head><body><main><header><h1 id="title">Carrot 내비게이션</h1><a href="/">Carrot Web ↗</a></header>
 <div class="layout"><section><div class="map-frame"><img id="map" alt="Navigation route map" hidden><p id="mapStatus" role="status">Waiting for route map…</p></div>
-<small>© <a href="https://www.mapbox.com/about/maps/">Mapbox</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://protomaps.com/">Protomaps</a> · <a href="https://apps.mapbox.com/feedback/">Improve this map</a></small></section>
+<small>© <a href="https://www.mapbox.com/about/maps/">Mapbox</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://protomaps.com/">Protomaps</a> · <a href="https://apps.mapbox.com/feedback/">Improve this map</a></small>
+<div id="routeMap" hidden></div></section>
 <section><h2 id="searchTitle">목적지 검색</h2><form id="form"><input id="query" maxlength="200" minlength="2" required aria-label="Destination"><button id="search" type="submit">검색</button></form>
 <ul id="results"></ul><ul id="candidates"></ul><p id="status" role="status"></p><p id="current"></p><button id="clear">Mapbox 목적지 취소</button>
 <p class="note" id="note">외부 내비의 TBT·경로가 우선입니다. Mapbox 목적지는 외부 내비 연결이 끝나면 사용합니다. 키는 Carrot Web 설정 → 네트워크에서 등록하세요.</p>
-</section></div></main><script src="/js/pages/navigation_map.js" defer></script></body></html>
+</section></div></main><script src="/js/vendor/leaflet/leaflet.js"></script><script src="/js/pages/navigation_map.js" defer></script></body></html>
