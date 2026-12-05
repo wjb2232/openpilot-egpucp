@@ -1112,9 +1112,26 @@ body[data-page="carrot"] #driveHudCard.driveHudCard--loading {
   outline: none;
 }
 
-.carrot-stage:not([data-camera="road"]) #carrotPerformanceCanvas,
-.carrot-stage:not([data-camera="road"]) #carrotOverlayCanvas {
+.carrot-stage:is([data-camera-switching], [data-overlay-camera="wideRoad"]:not([data-wide-overlay-ready]), [data-overlay-camera="driver"])
+  :is(#carrotPerformanceCanvas, #carrotOverlayCanvas, .carrot-ar__canvas),
+.carrot-stage[data-overlay-camera="wideRoad"] .carrot-ar__canvas,
+.carrot-stage[data-camera-switching] .carrot-stage__cameraOverlayHint {
   visibility: hidden;
+}
+
+.carrot-stage__cameraOverlayHint {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  max-width: calc(100% - 24px);
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+  font-size: 0.85rem;
+  pointer-events: none;
 }
 
 .carrot-stage__controlBtn--sound.is-active {

@@ -164,6 +164,7 @@ window.CarrotVisionCompact = (() => {
       ["roadEdgeStds", "f32list"], ["leadsV3", "structlist", modelLead],
       ["laneLineStds", "f32list"], ["frameAge", "i32"],
       ["frameDropPerc", "f32"], ["modelExecutionTime", "f32"],
+      ["wideFrameId", "u32"], ["wideTimestampEof", "u64"],
     ]]],
     [10, ["liveCalibration", [
       ["calStatus", "enumname", ["uncalibrated", "calibrated", "invalid", "recalibrating"]],
@@ -172,6 +173,7 @@ window.CarrotVisionCompact = (() => {
       // Appended (must match compact_state.py / native order). Decoder is
       // append-tolerant, so shorter recorded frames stay decodable.
       ["calibSeq", "u32"], ["cams", "structlist", gatewayCam],
+      ["wideCameraFromCalib", "f32list"],
     ]]],
     [11, ["roadCameraState", [
       ["frameId", "u32"], ["sensor", "enumname", ["unknown", "ar0231", "ox03c10", "os04c10", "imx390"]],

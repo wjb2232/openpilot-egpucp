@@ -139,7 +139,7 @@
   <link rel="stylesheet" href="/css/generated/terminal.css" />
   <link rel="stylesheet" href="/css/generated/settings.css" />
   <link rel="stylesheet" href="/css/generated/tools.css" />
-  <link rel="stylesheet" href="/css/pages/drive.css" />
+  <link rel="stylesheet" href="/css/pages/drive.css?v=camera-overlay-sync" />
   <link rel="stylesheet" href="/css/pages/carrot_navi.css" />
   <link rel="stylesheet" href="/css/components/mini_hud.css" />
   <link rel="stylesheet" href="/css/responsive.css" />
@@ -526,6 +526,7 @@
         <canvas id="carrotPerformanceCanvas" class="carrot-stage__canvas carrot-stage__canvas--performance" aria-hidden="true"></canvas>
         <canvas id="carrotOverlayCanvas" class="carrot-stage__canvas"></canvas>
         <canvas id="carrotHudCanvas" class="carrot-stage__hud"></canvas>
+        <div id="carrotCameraOverlayHint" class="carrot-stage__cameraOverlayHint" role="status" hidden></div>
         <div id="carrotOnroadAlert" class="carrot-stage__alert" hidden aria-live="polite" aria-atomic="true">
           <div id="carrotOnroadAlertBox" class="carrot-stage__alert-box">
             <div id="carrotOnroadAlertText1" class="carrot-stage__alert-text carrot-stage__alert-text--primary"></div>
@@ -1007,10 +1008,10 @@
   <script src="/js/realtime/mini_hud_mode.js"></script>
   <script src="/js/realtime/mini_hud.js"></script>
   <script src="/js/realtime/vision_state.js"></script>
-  <script src="/js/realtime/vision_compact.js?v=026"></script>
-  <script src="/js/realtime/vision_rtc.js"></script>
-  <script src="/js/realtime/vision_camera.js"></script>
-  <script src="/js/realtime/vision_raw.js"></script>
+  <script src="/js/realtime/vision_compact.js?v=027"></script>
+  <script src="/js/realtime/vision_rtc.js?v=camera-overlay-sync"></script>
+  <script src="/js/realtime/vision_camera.js?v=camera-overlay-sync"></script>
+  <script src="/js/realtime/vision_raw.js?v=camera-overlay-sync"></script>
   <script src="/js/realtime/app_realtime.js"></script>
   <script src="/js/generated/replay.js"></script>
   <script src="/js/realtime/replay_client.js"></script>
@@ -1019,7 +1020,7 @@
   <script src="/js/pages/vision_background.js"></script>
   <script src="/js/realtime/vision_webgl2.js"></script>
   <script src="/js/realtime/drive_content_intro.js"></script>
-  <script src="/js/realtime/home_drive.js"></script>
+  <script src="/js/realtime/home_drive.js?v=camera-overlay-sync"></script>
   <!-- 인트로 무대. 최초 1회만 쓰이며, 서버가 shouldShow 로 판단한다. -->
   <div class="intro" id="introDeck" hidden></div>
   <div class="intro-curtain" id="introCurtain"></div>

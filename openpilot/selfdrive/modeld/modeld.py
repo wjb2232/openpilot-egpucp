@@ -756,6 +756,15 @@ def main(demo=False):
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
                      frame_drop_ratio, meta_main.timestamp_eof, model_execution_time, live_calib_seen)
 
+      wide_meta = None
+      if main_wide_camera:
+        wide_meta = meta_main
+      elif use_extra_client and any('big' in name for name in bufs):
+        wide_meta = meta_extra
+      if wide_meta is not None:
+        modelv2_send.modelV2.wideFrameId = wide_meta.frame_id
+        modelv2_send.modelV2.wideTimestampEof = wide_meta.timestamp_eof
+
       desire_state = modelv2_send.modelV2.meta.desireState
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]

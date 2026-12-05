@@ -1037,6 +1037,8 @@ struct XYZTData @0xc3cbae1fd505ae80 {
 struct ModelDataV2 {
   frameId @0 :UInt32;
   frameIdExtra @20 :UInt32;
+  wideFrameId @27 :UInt32;
+  wideTimestampEof @28 :UInt64; # zero unless the wide stream was used for inference
   frameAge @1 :UInt32;
   frameDropPerc @2 :Float32;
   timestampEof @3 :UInt64;

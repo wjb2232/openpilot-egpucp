@@ -225,7 +225,8 @@ class RawWsHub:
       # Same story for liveCalibration: the gateway CameraCalibSet fields
       # (calibSeq/cams, spec §7.4) only exist in the source-level encoder;
       # the native one predates them. At 0.25 Hz the cost is nil.
-      if encode_compact_frame_native is not None and service not in ("deviceState", "liveCalibration"):
+      # The deployed native encoder predates the wide model frame metadata.
+      if encode_compact_frame_native is not None and service not in ("deviceState", "liveCalibration", "modelV2"):
         try:
           frame = encode_compact_frame_native(service, payload, sequence)
         except Exception:

@@ -335,6 +335,8 @@ SERVICE_SCHEMAS: dict[str, tuple[int, tuple[tuple[Any, ...], ...]]] = {
     ("frameAge", "i32"),
     ("frameDropPerc", "f32"),
     ("modelExecutionTime", "f32"),
+    ("wideFrameId", "u32"),
+    ("wideTimestampEof", "u64"),
   )),
   "liveCalibration": (10, (
     ("calStatus", ("enum", ("uncalibrated", "calibrated", "invalid", "recalibrating"))),
@@ -348,6 +350,7 @@ SERVICE_SCHEMAS: dict[str, tuple[int, tuple[tuple[Any, ...], ...]]] = {
     # fx/fy/cx/cy 按 intrinsics 列表顺序取 (见 camera_calib._deserialize_camera)。
     ("calibSeq", "u32"),
     ("cams", ("struct_list", CAM_GATEWAY_SCHEMA)),
+    ("wideCameraFromCalib", "f32_list"),
   )),
   "roadCameraState": (11, (
     ("frameId", "u32"),
@@ -657,10 +660,31 @@ def _pack_schema(out: bytearray, value: Any, schema: Sequence[tuple[Any, ...]]) 
     _pack_field(out, _field_path(value, source_path), spec)
 
 
+def _wide_camera_from_calib(value: Any) -> list[float]:
+  # 自动标定可能沿用工厂内参，不能据此认定广角已标定。
+  if not any(str(_field(cam, "source")) == "manual" and _field(cam, "id") == 1
+             for cam in (_field(value, "cams") or ())):
+    return []
+  from openpilot.common.transformations.camera_calib import Cam, CalibSource, from_live_calibration
+
+  calib = from_live_calibration(value)
+  wide = calib.cams.get(Cam.WIDE)
+  if (wide is None or wide.source != CalibSource.MANUAL or not wide.valid
+      or not wide.extrinsic_valid or wide.rpy is None or len(wide.rpy) != 3
+      or wide.dist.any() or str(value.calStatus) != "calibrated"):
+    return []
+  matrix = calib.camera_from_calib(Cam.WIDE).ravel().tolist()
+  return matrix if all(math.isfinite(v) for v in matrix) else []
+
+
 def encode_carrot_state_frame(service: str, value: Any, sequence: int) -> bytes:
   service_id, schema = SERVICE_SCHEMAS[service]
   out = bytearray(struct.pack("<4sBBH", FRAME_MAGIC, service_id, 0, sequence & 0xffff))
-  _pack_schema(out, value, schema)
+  if service == "liveCalibration":
+    _pack_schema(out, value, schema[:-1])
+    _pack_field(out, _wide_camera_from_calib(value), "f32_list")
+  else:
+    _pack_schema(out, value, schema)
   return bytes(out)
 
 

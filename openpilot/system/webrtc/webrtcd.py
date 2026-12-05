@@ -278,7 +278,7 @@ class StreamSession:
     return answer
 
   def _bind_frame_sync_senders(self) -> None:
-    if not self.carrot_state:
+    if not self.carrot_state or len(self.cameras) != 1:
       return
     senders = self.stream.peer_connection.getSenders()
     for track in self._video_tracks:
@@ -288,11 +288,14 @@ class StreamSession:
       if sender is not None and hasattr(track, "bind_frame_sync"):
         track.bind_frame_sync(sender, self._send_frame_sync)
 
-  def _send_frame_sync(self, frame_id: int, rtp_timestamp: int) -> None:
+  def _send_frame_sync(self, frame_id: int, rtp_timestamp: int, timestamp_eof: int) -> None:
     if not self.stream.has_messaging_channel():
       return
     channel = self.stream.get_messaging_channel()
     if channel.readyState != "open" or channel.bufferedAmount > self.FRAME_SYNC_MAX_BUFFERED_BYTES:
+      return
+    if self.cameras == ["wideRoad"]:
+      channel.send(struct.pack(">4sIIQ", b"CVF2", frame_id, rtp_timestamp, timestamp_eof))
       return
     channel.send(self.FRAME_SYNC_PACKET.pack(
       self.FRAME_SYNC_MAGIC,

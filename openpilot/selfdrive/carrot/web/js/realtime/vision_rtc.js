@@ -14,6 +14,7 @@ function rtcGetCamera() {
 }
 function rtcSetCamera(camera) {
   if (!["road", "driver", "wideRoad"].includes(camera)) throw new Error(`Unknown camera: ${camera}`);
+  if (RTC_CAMERA !== camera) window.CarrotVisionFrameSync?.reset?.();
   RTC_CAMERA = camera;
 }
 const RTC_DEVICE_ID = String(window.CarrotStreamIdentity?.deviceId
@@ -861,13 +862,14 @@ function rtcApplyFrameSyncPacket(data) {
   const buffer = data instanceof ArrayBuffer
     ? data
     : (ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : null);
-  if (!buffer || buffer.byteLength !== 12) return;
+  const wide = RTC_CAMERA === "wideRoad";
+  if (!buffer || buffer.byteLength !== (wide ? 20 : 12)) return;
   const view = new DataView(buffer);
-  if (view.getUint8(0) !== 0x43 || view.getUint8(1) !== 0x56
-      || view.getUint8(2) !== 0x46 || view.getUint8(3) !== 0x31) return;
-  const frameId = view.getUint32(4, false);
-  const rtpTimestamp = view.getUint32(8, false);
-  window.CarrotVisionFrameSync?.noteRtpFrameMapping?.(rtpTimestamp, frameId);
+  if (view.getUint32(0) !== (wide ? 0x43564632 : 0x43564631)) return;
+  const frameId = view.getUint32(4);
+  const rtpTimestamp = view.getUint32(8);
+  const timestampEof = wide ? Number(view.getBigUint64(12)) : null;
+  window.CarrotVisionFrameSync?.noteRtpFrameMapping?.(rtpTimestamp, frameId, timestampEof);
 }
 
 function rtcHandleFrameSyncMessage(event, pc = null) {
@@ -1419,7 +1421,7 @@ async function rtcConnectOnce(options = {}) {
     }
 
     // teleoprtc uses the "data" label for the offer-side channel. Carrot Vision
-    // carries only a 12-byte RTP timestamp/source-frame mapping on it; state
+    // carries RTP timestamp/source-frame mappings on it; state
     // remains on the single Compact WebSocket.
     const frameSyncChannel = pc.createDataChannel("data", {
       ordered: false,

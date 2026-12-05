@@ -50,6 +50,7 @@ window.HomeDrive = (() => {
   const videoHoldEl = document.getElementById("carrotLastFrameCanvas");
   const performanceCanvasEl = document.getElementById("carrotPerformanceCanvas");
   const canvasEl = document.getElementById("carrotOverlayCanvas");
+  const cameraOverlayHint = document.getElementById("carrotCameraOverlayHint");
   const hudCanvasEl = document.getElementById("carrotHudCanvas");
   const onroadAlertEl = document.getElementById("carrotOnroadAlert");
   const onroadAlertBoxEl = document.getElementById("carrotOnroadAlertBox");
@@ -729,13 +730,13 @@ window.HomeDrive = (() => {
     };
   }
 
-  function getStageTransform(videoWidth, videoHeight, stageWidth, stageHeight, calibration) {
-    const intrinsics = getIntrinsics(videoWidth, videoHeight);
+  function getStageTransform(videoWidth, videoHeight, stageWidth, stageHeight, calibration, wideIntrinsics) {
+    const intrinsics = wideIntrinsics || getIntrinsics(videoWidth, videoHeight);
     const calibTransform = mat3Multiply(intrinsics, calibration);
     const display = getDisplayScale(videoWidth, videoHeight, stageWidth, stageHeight);
     const scale = display.scale;
-    const centerX = intrinsics[0][2];
-    const centerY = intrinsics[1][2];
+    const centerX = wideIntrinsics ? videoWidth / 2 : intrinsics[0][2];
+    const centerY = wideIntrinsics ? videoHeight / 2 : intrinsics[1][2];
     const infinity = mat3Vector(calibTransform, [1000, 0, 0]);
     const projectedX = infinity[2] > 1e-3 ? infinity[0] / infinity[2] : centerX;
     const projectedY = infinity[2] > 1e-3 ? infinity[1] / infinity[2] : centerY;
@@ -814,6 +815,10 @@ window.HomeDrive = (() => {
   }
 
   function projectPoint(calibTransform, x, y, z) {
+    if (calibTransform.project) {
+      const point = calibTransform.project(x, y, z);
+      return point && { x: point.x | 0, y: point.y | 0 };
+    }
     mat3Vector(calibTransform, [x, y, z]);
     if (!Number.isFinite(_mv3Out[2]) || _mv3Out[2] <= 1e-3) return null;
     return {
@@ -823,6 +828,7 @@ window.HomeDrive = (() => {
   }
 
   function projectPointPrecise(calibTransform, x, y, z) {
+    if (calibTransform.project) return calibTransform.project(x, y, z);
     mat3Vector(calibTransform, [x, y, z]);
     if (!Number.isFinite(_mv3Out[2]) || _mv3Out[2] <= 1e-3) return null;
     return {
@@ -2507,12 +2513,28 @@ window.HomeDrive = (() => {
       overlayState: rawOverlayState,
     };
     let overlayState = runtimeState.overlayState;
-    const synchronizedModel = window.CarrotVisionFrameSync?.selectModel?.();
-    if (synchronizedModel && synchronizedModel !== overlayState?.modelV2) {
+    const replayActive = replayRenderBridge.isActive();
+    const camera = replayActive ? "road" : (stageEl.dataset.camera || "road");
+    stageEl.dataset.overlayCamera = camera;
+    const wide = camera === "wideRoad";
+    const bydProjection = !replayActive && window.CarrotVisionCamera?.getBydProjection?.(
+      camera, videoEl.videoWidth, videoEl.videoHeight,
+    );
+    const wideProjection = wide && (bydProjection || window.CarrotVisionCamera?.getWideProjection?.(
+      overlayState.liveCalibration, videoEl.videoWidth, videoEl.videoHeight,
+    ));
+    const synchronizedModel = window.CarrotVisionFrameSync?.selectModel?.(camera);
+    const wideReady = Boolean(wideProjection && synchronizedModel && !stageEl.dataset.cameraSwitching
+      && !stageEl.classList.contains("is-video-held"));
+    window.CarrotVisionCamera?.updateOverlayHint?.(
+      cameraOverlayHint, isCarrotVisionActive() ? camera : null, wideProjection, wideReady,
+    );
+    if (wide || synchronizedModel && synchronizedModel !== overlayState.modelV2) {
       overlayState = { ...overlayState, modelV2: synchronizedModel };
     }
     const hudState = runtimeState.hudState;
     if (!isCarrotVisionActive()) {
+      delete stageEl.dataset.wideOverlayReady;
       if (forceAll || _lastOverlaySig !== "vision-disabled" || _lastHudSig !== "vision-disabled") {
         _lastOverlaySig = "vision-disabled";
         _lastHudSig = "vision-disabled";
@@ -2543,6 +2565,7 @@ window.HomeDrive = (() => {
       return;
     }
     if (!hasStream || !roadFrameRenderable) {
+      delete stageEl.dataset.wideOverlayReady;
       if (hasStream) {
         setCarrotVisionRenderPhase("first-frame-waiting", { reason: "camera stream waiting first frame" });
       }
@@ -2591,9 +2614,16 @@ window.HomeDrive = (() => {
     const gatewayApplied = applyGatewayCamera(calibGateway);
     const cameraProfileReady = gatewayApplied || applyRoadCameraProfile(hudState?.deviceState?.deviceType, roadCameraState?.sensor);
     const { selectedPath, pathStyle } = roadOverlayPolicy.resolve(overlayState, hudState, paramsState);
+    // 两路原厂前视显示同一模型轨迹；规划器车道轨迹不带广角帧标识。
+    if (wide || bydProjection) {
+      selectedPath.pathData = model?.position || null;
+      selectedPath.pathSource = "modelV2";
+    }
     const plotData = buildPlotData(overlayState, hudState);
     const showLaneInfo = finiteNumber(paramsState.ShowLaneInfo, defaultParams.ShowLaneInfo);
-    const overlaySig = overlayDataSignature(hudState, overlayState, selectedPath, pathStyle, showLaneInfo);
+    const overlaySig = [camera, wideReady, wide ? model?.wideTimestampEof : null,
+      wide ? liveCalibration?.calibSeq : null,
+      overlayDataSignature(hudState, overlayState, selectedPath, pathStyle, showLaneInfo)].join("|");
     // C3 pushes plot data EVERY frame unconditionally (drawPlot.draw→updatePlotQueue).
     // Web must do the same for identical density — no signature gating.
     updatePlotHistory(plotData);
@@ -2603,6 +2633,7 @@ window.HomeDrive = (() => {
       _lastPlotInputSig = nextPlotSig;
     }
     const hudSig = hudDataSignature(hudState, overlayState, plotData);
+    if (window.CarrotVisionStageTransform?.camera !== camera) roadOverlayProjection.resetTemporal();
     const overlayDirty = forceAll || Boolean(options.overlayDirty) || overlaySig !== _lastOverlaySig;
     const hudDirty = forceAll || Boolean(options.hudDirty) || plotChanged || hudSig !== _lastHudSig;
     if (!overlayDirty && !hudDirty) return;
@@ -2610,9 +2641,13 @@ window.HomeDrive = (() => {
     if (hudDirty) _lastHudSig = hudSig;
     _forceNextRender = false;
 
-    const calibration = getCalibrationMatrix(liveCalibration);
-    const projectionReady = Boolean(cameraProfileReady && calibration);
-    const transform = getStageTransform(videoWidth, videoHeight, stageWidth, stageHeight, calibration || VIEW_FROM_DEVICE);
+    const calibration = bydProjection?.rotation || (wide ? wideProjection?.rotation : getCalibrationMatrix(liveCalibration));
+    const projectionReady = wide ? wideReady : camera === "road" && Boolean(bydProjection || cameraProfileReady && calibration);
+    if (!wideReady) delete stageEl.dataset.wideOverlayReady;
+    const transform = getStageTransform(videoWidth, videoHeight, stageWidth, stageHeight,
+      calibration || VIEW_FROM_DEVICE, (bydProjection || wideProjection)?.intrinsics);
+    const geometryTransform = bydProjection ? { project: (x, y, z) =>
+      bydProjection.project(x, y, z + bydProjection.height - PATH_Z_OFFSET) } : transform.calibTransform;
     applyStageTransform(transform);
     // AR 오버레이는 독립 canvas 를 쓰지만 좌표계는 반드시 같아야 한다. 스스로
     // 다시 계산하면 표지가 차선/경로 오버레이와 미세하게 어긋난다. 읽기 전용
@@ -2629,6 +2664,7 @@ window.HomeDrive = (() => {
       viewportLeft: viewportOrigin.left,
       viewportTop: viewportOrigin.top,
       projectionReady,
+      camera,
       updatedAt: performance.now(),
     });
     const viewport = visionViewport.apply({
@@ -2658,17 +2694,17 @@ window.HomeDrive = (() => {
       beginGeometryFrame(videoWidth, videoHeight);
       if (model && projectionReady) {
         if (showLaneInfo >= 1) {
-          roadOverlayGeometryRenderer.drawLaneLines(model, overlayState, hudState, transform.calibTransform);
+          roadOverlayGeometryRenderer.drawLaneLines(model, overlayState, hudState, geometryTransform);
         }
         if (showLaneInfo > 1) {
-          roadOverlayGeometryRenderer.drawRoadEdges(model, overlayState, transform.calibTransform);
+          roadOverlayGeometryRenderer.drawRoadEdges(model, overlayState, geometryTransform);
         }
         if (showLaneInfo >= 0) {
           roadOverlayGeometryRenderer.drawPath(
             selectedPath.pathData,
             model,
             overlayState,
-            transform.calibTransform,
+            geometryTransform,
             videoHeight,
             pathStyle,
           );
@@ -2699,6 +2735,7 @@ window.HomeDrive = (() => {
         );
       }
       endGeometryFrame();
+      if (wideReady) stageEl.dataset.wideOverlayReady = "true";
     }
 
     if (hudDirty) {
@@ -2800,6 +2837,10 @@ window.HomeDrive = (() => {
           window.CarrotVisionRtc?.reportPresentedFrame?.();
         }
         flushScheduledRender();
+        if (!replayRenderBridge.isActive() && stageEl.dataset.camera === "wideRoad"
+            && !stageEl.dataset.cameraSwitching && !videoEl.paused && videoEl.readyState >= 2) {
+          scheduleRender({ overlayDirty: true });
+        }
       });
       return;
     }

@@ -29,7 +29,7 @@ class LiveStreamVideoStreamTrack(TiciVideoStreamTrack):
     self._pts = 0
     self._sock_closed = False
     self._timeout_started_at = None
-    self._use_source_frame_timestamps = camera_type == "road" and bool(use_source_frame_timestamps)
+    self._use_source_frame_timestamps = camera_type in ("road", "wideRoad") and bool(use_source_frame_timestamps)
     self._frame_sync_sender = None
     self._frame_sync_callback = None
     self._last_source_frame_id = None
@@ -59,7 +59,7 @@ class LiveStreamVideoStreamTrack(TiciVideoStreamTrack):
 
     self._last_sync_frame_id = frame_id
     try:
-      callback(int(frame_id), int(rtp_timestamp) & 0xFFFFFFFF)
+      callback(int(frame_id), int(rtp_timestamp) & 0xFFFFFFFF, self._last_source_timestamp_eof)
     except Exception:
       self._logger.exception("failed to publish frame sync (%s frame=%s)", self._source_name, frame_id)
 
@@ -100,6 +100,7 @@ class LiveStreamVideoStreamTrack(TiciVideoStreamTrack):
 
         self.log_debug("track sending frame %s source frame %s", packet_pts, frame_id)
         self._pts = packet_pts + self._dt * self._clock_rate
+        self._last_source_timestamp_eof = int(evta.idx.timestampEof)
         self._last_source_frame_id = frame_id
 
         return packet
