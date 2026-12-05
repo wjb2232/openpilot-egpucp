@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 
-REPO_ROOT = Path("/data/openpilot")
+REPO_ROOT = Path("/userdata/openpilot")
 STATE_PATH = Path("/tmp/carrot-vision-test-state.json")
 LOG_PATH = Path("/tmp/carrot-vision-test.log")
 TIMEOUT_SECONDS = 10 * 60

@@ -27,6 +27,7 @@ from openpilot.cereal import messaging, log
 
 
 CARROT_VISION_ACTIVE_PARAM = "CarrotVisionActive"
+CARROT_VISION_CAMERA_PARAM = "CarrotVisionCamera"
 CARROT_VISION_BUSY_CODE = "carrot_vision_busy"
 _carrot_vision_params: Any | None = None
 _carrot_vision_active: bool | None = None
@@ -47,11 +48,23 @@ def _set_carrot_vision_active(active: bool) -> None:
     cloudlog.exception("[webrtcd] failed updating %s=%s", CARROT_VISION_ACTIVE_PARAM, active)
 
 
+def _set_carrot_vision_camera(camera: str) -> None:
+  if not _carrot_vision_mode or _carrot_vision_params is None:
+    return
+  try:
+    _carrot_vision_params.put_nonblocking(CARROT_VISION_CAMERA_PARAM, camera)
+  except Exception:
+    cloudlog.exception("[webrtcd] failed updating %s=%s", CARROT_VISION_CAMERA_PARAM, camera)
+
+
 def _sync_carrot_vision_active(stream_dict: dict[str, Any]) -> None:
   if not _carrot_vision_mode:
     return
-  active = any(getattr(session, "uses_road_camera", False) for session in stream_dict.values())
-  _set_carrot_vision_active(active)
+  video_sessions = [session for session in stream_dict.values() if getattr(session, "uses_video_camera", False)]
+  if video_sessions:
+    cameras = getattr(video_sessions[0], "cameras", [])
+    _set_carrot_vision_camera(cameras[0] if cameras else "road")
+  _set_carrot_vision_active(bool(video_sessions))
 
 
 def webrtcd_log(level: str, msg: str, *args):
@@ -184,8 +197,9 @@ class StreamSession:
     builder = WebRTCAnswerBuilder(sdp)
 
     self._video_tracks = []
+    self.cameras = list(cameras)
     self.carrot_state = _carrot_vision_mode and bool(carrot_state)
-    self.uses_road_camera = "road" in cameras
+    self.uses_video_camera = bool(self.cameras)
     assert len(cameras) == config.n_expected_camera_tracks, "Incoming stream has misconfigured number of video tracks"
     for cam in cameras:
       try:
@@ -362,15 +376,15 @@ def _stream_sessions_for_client(stream_dict: dict[str, StreamSession], client_ke
           if getattr(session, "client_key", "") == client_key]
 
 
-def _carrot_vision_road_sessions(
+def _carrot_vision_video_sessions(
   stream_dict: dict[str, StreamSession],
   client_key: str,
 ) -> tuple[list[StreamSession], list[StreamSession]]:
-  road_sessions = [session for session in stream_dict.values()
-                   if getattr(session, "uses_road_camera", False)]
-  owned = [session for session in road_sessions
+  video_sessions = [session for session in stream_dict.values()
+                    if getattr(session, "uses_video_camera", False)]
+  owned = [session for session in video_sessions
            if getattr(session, "client_key", "") == client_key]
-  foreign = [session for session in road_sessions if session not in owned]
+  foreign = [session for session in video_sessions if session not in owned]
   return owned, foreign
 
 
@@ -389,9 +403,9 @@ async def get_stream(request: 'web.Request'):
   )
   async with request.app['stream_lock']:
     client_key = _stream_client_key(body.client_id, request.remote)
-    road_requested = _carrot_vision_mode and "road" in body.cameras
-    if road_requested:
-      old_sessions, foreign_sessions = _carrot_vision_road_sessions(stream_dict, client_key)
+    video_requested = _carrot_vision_mode and bool(body.cameras)
+    if video_requested:
+      old_sessions, foreign_sessions = _carrot_vision_video_sessions(stream_dict, client_key)
     elif _carrot_vision_mode:
       old_sessions, foreign_sessions = [], []
     else:
@@ -400,10 +414,10 @@ async def get_stream(request: 'web.Request'):
     webrtcd_log("info", "get_stream request from %s cameras=%s takeover=%s old_sessions=%s", request.remote,
                 body.cameras, body.takeover, [getattr(old, "identifier", "?") for old in old_sessions])
 
-    # One road-video peer keeps RTP/packetization bounded. Other devices can use
+    # One video peer keeps RTP/packetization bounded. Other devices can use
     # the HUD/state relay concurrently, but a second Vision viewer must wait until
     # the current owner stops instead of multiplying real-time work on-device.
-    if road_requested and foreign_sessions and not body.takeover:
+    if video_requested and foreign_sessions and not body.takeover:
       webrtcd_log("warning", "get_stream rejected busy owner=%s requester=%s",
                   [getattr(session, "identifier", "?") for session in foreign_sessions], client_key)
       raise web.HTTPConflict(

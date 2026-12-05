@@ -8,6 +8,9 @@ from ..config import WEBRTCD_URL
 from ..services.vision_diag import record_stream_proxy_event
 
 
+WEBRTCD_CAMERAS_URL = WEBRTCD_URL.rsplit("/", 1)[0] + "/cameras"
+
+
 def _request_summary(body: bytes) -> dict:
   try:
     payload = json.loads(body.decode("utf-8", errors="replace"))
@@ -77,5 +80,22 @@ async def proxy_stream(request: web.Request) -> web.StreamResponse:
     return web.json_response({"ok": False, "error": str(e)}, status=502)
 
 
+async def proxy_cameras(request: web.Request) -> web.Response:
+  sess: ClientSession = request.app["http"]
+  try:
+    async with sess.get(WEBRTCD_CAMERAS_URL, timeout=ClientTimeout(total=5)) as resp:
+      body = await resp.read()
+      out = web.Response(body=body, status=resp.status)
+      content_type = resp.headers.get("Content-Type")
+      if content_type:
+        out.headers["Content-Type"] = content_type
+      return out
+  except asyncio.CancelledError:
+    raise
+  except Exception as e:
+    return web.json_response({"ok": False, "error": str(e)}, status=502)
+
+
 def register(app: web.Application) -> None:
   app.router.add_post("/stream", proxy_stream)
+  app.router.add_get("/cameras", proxy_cameras)

@@ -73,7 +73,7 @@ TIMEOUT_SEC = 45
 PTY_FIXED_COLS = 100
 PTY_FIXED_ROWS = 30
 PTY_HISTORY_LIMIT = 512 * 1024
-TMUX_START_DIR = "/data/openpilot"
+TMUX_START_DIR = "/userdata/openpilot"
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -113,8 +113,8 @@ TOOL_ACTIONS = {
   "server_tmux_log",
 }
 
-TMUX_LOG_PATH = "/data/media/tmux.log"
-PARAMS_DIR = "/data/params"
+TMUX_LOG_PATH = "/userdata/media/tmux.log"
+PARAMS_DIR = os.environ.get("PARAMS_ROOT", "/userdata/params")
 DEFAULT_WEB_UPLOAD_URL = "https://upload.shind0.synology.me"
 DEFAULT_TMUX_WEB_UPLOAD_URL = "https://tmux.carrotpilot.app/upload"
 CWP_RECOVERY_BOOT_PARAM = "CwebPushRecoveryBoot"
@@ -138,7 +138,7 @@ EXCEPTION_DISCORD_WEBHOOK_OBFUSCATED = (
 # ===================================================================
 def _bootstrap_shell() -> str:
   # Reproduce the AGNOS ssh login inside the PTY: print the device MOTD exactly
-  # like pam_motd does on ssh, start in /data/openpilot, then exec the real
+  # like pam_motd does on ssh, start in /userdata/openpilot, then exec the real
   # interactive login shell.
   motd = "( run-parts /etc/update-motd.d 2>/dev/null || cat /run/motd.dynamic 2>/dev/null )"
   return f"{motd}; cd {shlex.quote(TMUX_START_DIR)} 2>/dev/null; exec bash -il"
@@ -681,8 +681,8 @@ def _git_command(action: str, payload: dict) -> str | None:
     )
   if action == "git_rebuild":
     # "Will rebuild on next boot": leave the request for launch_chffrplus.sh,
-    # which resets build state and /data/scons_cache (not /tmp on AGNOS).
-    return "touch /data/rebuild_all.request && sync"
+    # which resets build state and /userdata/scons_cache (not /tmp on AGNOS).
+    return "touch /userdata/carrot/state/rebuild_all.request && sync"
   return None
 
 
@@ -728,7 +728,7 @@ def _git_action(action: str, payload: dict) -> dict:
 # Tools-menu actions (ported from dispatcher.py, openpilot-free subset).
 # ===================================================================
 def _capture_tmux_log() -> tuple[int, str]:
-  """Capture the current tmux pane to /data/media/tmux.log (mirrors
+  """Capture the current tmux pane to /userdata/media/tmux.log (mirrors
   dispatcher.capture_tmux_log_sync). No -t: captures the most recent tmux
   session (e.g. `comma` after `tmux a`)."""
   try:
@@ -765,7 +765,7 @@ def _tool_action(action: str, payload: dict) -> dict:
     # Same as the tools button: request a full clean build at next boot, then
     # reboot. No scons here: the login-shell PTY resets PYTHONPATH, and a broken
     # build environment is exactly when this button is needed.
-    return {"ok": True, "command": "touch /data/rebuild_all.request && sync && sudo reboot"}
+    return {"ok": True, "command": "touch /userdata/carrot/state/rebuild_all.request && sync && sudo reboot"}
   if action == "send_tmux_log":
     rc, err = _capture_tmux_log()
     if rc != 0:
@@ -788,7 +788,7 @@ def _tool_action(action: str, payload: dict) -> dict:
 # guest page, not the recovery owner UI) + a cloudflared quick tunnel, and delivers
 # URL+PIN via the same Discord webhook (openpilot metadata degraded to git+hostname).
 # ===================================================================
-CARROT_DATA_DIR = os.environ.get("CARROT_DATA_DIR", "/data/carrot")
+CARROT_DATA_DIR = os.environ.get("CARROT_DATA_DIR", "/userdata/carrot")
 SUPPORT_GUEST_DIR = str(WEB_DIR / "support_terminal")
 SUPPORT_GUEST_HTML_PATH = os.path.join(SUPPORT_GUEST_DIR, "guest.html")
 SUPPORT_GUEST_ASSETS = {
@@ -1062,7 +1062,7 @@ def _tmux_upload_payload(reason: str) -> dict[str, str]:
 def _web_upload_base_url() -> str:
   configured = os.environ.get("CARROT_WEB_UPLOAD_URL", "").strip()
   if not configured:
-    state_dir = os.path.join(os.environ.get("CARROT_DATA_DIR", "/data/carrot"), "state")
+    state_dir = os.path.join(os.environ.get("CARROT_DATA_DIR", "/userdata/carrot"), "state")
     try:
       with open(os.path.join(state_dir, "web_settings.json"), encoding="utf-8") as file:
         settings = json.load(file)

@@ -1,8 +1,12 @@
+import os
 Import('env', 'arch', 'messaging', 'common', 'visionipc')
 
 libs = [common, messaging, visionipc, 'pthread']
 
-if arch == "aarch64":
+# Jetson 多媒体 API 与 nvcc 是编 C++ camerad 的前提；DRIVE OS 等无此组件的平台
+# 使用 Python 版 bench camerad (bench_patches/camerad.py)，此处跳过。
+_jetson_mmapi = os.path.exists("/usr/src/jetson_multimedia_api/include/nvbufsurface.h") and os.path.exists("/usr/local/cuda/bin/nvcc")
+if arch == "aarch64" and _jetson_mmapi:
   # Jetson (Tegra): V4L2 MMAP 捕获 + VIC (NvBufSurfTransform) 硬件零拷贝转换 UYVY->NV12.
   # 依赖 Jetson 多媒体 API 用户态库 (JetPack 自带):
   #   头文件: /usr/src/jetson_multimedia_api/include
@@ -21,7 +25,7 @@ if arch == "aarch64":
   jetson_env.Depends(cuda_obj, 'cameras/camera_jetson_cuda.h')
   jetson_env.Program('camerad', ['main.cc', camera_obj, cuda_obj],
                       LIBS=libs + ['nvbufsurface', 'nvbufsurftransform', 'cudart'])
-elif arch != "Darwin":
+elif arch not in ("Darwin", "aarch64"):
   camera_obj = env.Object(['cameras/camera_qcom2.cc', 'cameras/camera_common.cc', 'cameras/spectra.cc',
                            'cameras/cdm.cc', 'sensors/ar0231.cc', 'sensors/ox03c10.cc', 'sensors/os04c10.cc'])
   env.Program('camerad', ['main.cc', camera_obj], LIBS=libs)

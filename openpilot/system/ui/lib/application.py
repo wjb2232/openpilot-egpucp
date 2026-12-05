@@ -456,7 +456,11 @@ class GuiApplication:
     self._mouse_events: list[MouseEvent] = []
     self._last_mouse_event: MouseEvent = MouseEvent(MousePos(0, 0), 0, False, False, False, 0.0)
 
-    self._should_render = True
+    # SKIP_UI_DRAW=1: 设备验证期 headless 模式。窗口照常初始化(事件/状态机
+    # 不变), render 循环走 screen-off 同款跳过分支, 软光栅 94.6% 单核降到近 0%。
+    # set_should_render 同步加防误开保护。
+    self._headless = os.getenv('SKIP_UI_DRAW') == '1'
+    self._should_render = not self._headless
 
     # Debug variables
     self._mouse_history: deque[MousePosWithTime] = deque(maxlen=MOUSE_THREAD_RATE)
@@ -468,7 +472,7 @@ class GuiApplication:
     self._render_profile_start_time = None
 
     self._record_enabled = False
-    self._record_dir = Path("/data/media/0/videos")
+    self._record_dir = Path("/userdata/media/0/videos")
     self._record_max_sec = 60
     self._record_t0 = 0.0
     self._record_every_n = 3
@@ -813,7 +817,7 @@ class GuiApplication:
       self._nav_stack_ticks.remove(tick_function)
 
   def set_should_render(self, should_render: bool):
-    self._should_render = should_render
+    self._should_render = should_render and not self._headless
 
   def texture(self, asset_path: str, width: int | None = None, height: int | None = None,
               alpha_premultiply=False, keep_aspect_ratio=True, flip_x: bool = False) -> rl.Texture:

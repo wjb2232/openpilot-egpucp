@@ -324,7 +324,14 @@ class Soundd:
 
   def soundd_thread(self):
     # sounddevice must be imported after forking processes
-    import sounddevice as sd
+    try:
+      import sounddevice as sd
+    except OSError as exc:
+      # 无 PortAudio 的平台(如 DRIVE OS): 降级待机, 不崩溃循环
+      cloudlog.error(f"soundd: sounddevice unavailable ({exc}); idling without audio output")
+      while True:
+        time.sleep(60)
+      return
 
     sm = messaging.SubMaster(['selfdriveState', 'soundPressure', 'carrotMan', 'carState'])
     cruise_main_toggle = CruiseMainOpenpilotToggle(ButtonType.mainCruise)

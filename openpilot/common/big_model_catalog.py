@@ -52,7 +52,7 @@ def available():
 
 def storage():
   override = os.getenv('CARROT_BIG_MODEL_DIR')
-  return Path(override) if override else Path('/data/media/0/carrot/models') if Path('/TICI').is_file() else Path.home() / '.comma/models'
+  return Path(override) if override else Path('/userdata/media/0/carrot/models') if Path('/TICI').is_file() else Path.home() / '.comma/models'
 
 
 def read_json(path):

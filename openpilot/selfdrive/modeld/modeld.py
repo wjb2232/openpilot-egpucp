@@ -360,7 +360,9 @@ def main(demo=False):
   USBGPU = (_present or use_trt_big) and _compiled and not _startup_failed
   cloudlog.warning(f"usbgpu present: {_present}, compiled: {_compiled}, startup_failed: {_startup_failed}, requested: {USBGPU}, internal_plan: {use_trt_big}")
   params.put_bool("UsbGpuPresent", _present)
-  if _present or _compiled:
+  if _present or usbgpu_pkl_path is not None:
+    # 只认真实 USB eGPU(在线或已有 eGPU 编译产物); 内部 TRT 大模型不算 eGPU。
+    # 否则无 /userdata 的平台会误触发外部模型投递，UI 一直显示"需要检查"。
     params.put_bool("UsbGpuHardwareSeen", True)
   params.put_bool("UsbGpuCompiled", _compiled)
   params.put_bool("UsbGpuLoading", USBGPU)

@@ -12,7 +12,7 @@ import time
 
 from openpilot.selfdrive.carrot.signal_assist_runtime import SignalAssistRuntime, requested, MAX_BYTES
 
-ENABLE_PATH = Path('/data/signal-color-shadow/start_guard_enabled')
+ENABLE_PATH = Path('/userdata/signal-color-shadow/start_guard_enabled')
 OBSERVATION_PATH = Path('/dev/shm/carrot_signal_start_observation.json')
 
 

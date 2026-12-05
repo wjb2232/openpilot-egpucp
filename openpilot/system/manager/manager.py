@@ -34,14 +34,14 @@ from openpilot.system.hardware.hw import Paths
 if JETSON:
   # C++ processes (hw.h has no Jetson branch) run as HardwarePC and write video
   # segments to ~/.comma/media/0/realdata, while hw.py classifies Jetson as
-  # non-PC, leaving deleter to clean the empty /data/media/0/realdata. Both the
+  # non-PC, leaving deleter to clean the empty /userdata/media/0/realdata. Both the
   # C++ and Python log_root helpers honor LOG_ROOT, so pin it to the real path.
   os.environ.setdefault("LOG_ROOT", os.path.expanduser("~/.comma/media/0/realdata"))
-  # Params must live in /data/params like on TICI: several Carrot modules
+  # Params must live in /userdata/params like on TICI: several Carrot modules
   # (recovery server, dispatcher, cars, reboot) hardcode that path, and both
   # the C++ and Python Params helpers honor PARAMS_ROOT. Existing params were
   # migrated once from ~/.comma/params (kept as backup).
-  os.environ.setdefault("PARAMS_ROOT", "/data/params")
+  os.environ.setdefault("PARAMS_ROOT", "/userdata/params")
 
 def set_default_params():
   params = Params()

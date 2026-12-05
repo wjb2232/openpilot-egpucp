@@ -672,7 +672,9 @@ class SelfdriveD:
     self.nnff_alerted = True
 
   def update_impact_dashcam(self, CS):
-    if REPLAY or SIMULATION or self.CP.notCar:
+    # Match the no-panda Jetson bench branch: a manually selected fingerprint
+    # can have notCar=False even though no vehicle interface is connected.
+    if REPLAY or SIMULATION or self.CP.notCar or (JETSON and not self.sm.seen['pandaStates']):
       return
     now = time.monotonic()
     trigger, quiet, accel = False, None, None
@@ -817,7 +819,9 @@ class SelfdriveD:
       t.start()
       while True:
         self.step()
-        self.rk.monitor_time()
+        # keep_time 而非 monitor_time: 后者只记账不节流, step 是纯非阻塞时
+        # 主循环全速空转(实测 ~537Hz/51% 单核)。按设计节流到 100Hz。
+        self.rk.keep_time()
     finally:
       e.set()
       t.join()

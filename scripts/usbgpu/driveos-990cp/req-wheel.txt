@@ -1,0 +1,48 @@
+sounddevice >=0.5.6
+pyserial
+requests >=2.34.2
+sympy
+crcmod-plus
+tqdm >=4.70.1
+msgpack
+brotli
+cffi >=2.1.1
+scons >=4.11.1
+pycapnp==2.1.0
+Cython >=3.3.0
+setuptools >=84.0.0
+numpy >=2.5.3
+comma-deps-acados==0.2.2.post103
+comma-deps-json11==20170411.0.post103
+av
+aiohttp
+aiortc
+libusb1 >=3.4.0
+pyusb
+pyzmq >=27.2.0
+sentry-sdk
+xattr
+PyJWT >=2.14.0
+json-rpc
+websocket_client >=1.9.2
+inputs
+psutil
+pycryptodome
+setproctitle
+zstandard
+comma-deps-raylib >=6.0.0.1.post103
+qrcode
+jeepney
+pillow >=12.3.0
+comma-deps-bzip2==1.0.8.*
+comma-deps-capnproto==1.0.1.*
+comma-deps-eigen==3.4.0.*
+comma-deps-ffmpeg==7.1.0.*
+comma-deps-gcc-arm-none-eabi==13.2.1.*
+comma-deps-git-lfs==3.6.1.*
+comma-deps-libjpeg==3.1.0.*
+comma-deps-libusb==1.0.29.*
+comma-deps-libyuv==1922.0.*
+comma-deps-ncurses==6.5.*
+comma-deps-zeromq==4.3.5.*
+comma-deps-zstd==1.5.6.*

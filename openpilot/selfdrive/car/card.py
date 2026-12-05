@@ -616,7 +616,14 @@ class Car:
         self.step()
         #if self.sm.frame % 100 == 0:
         #  print(f"elapsed time = {(self.t1 - start)*1000.:.2f}, {(self.t2 - self.t1)*1000.:.2f}, {(self.t3 - self.t1)*1000.:.2f}, {(time.monotonic() - self.t1)*1000.:.2f}")
-        self.rk.monitor_time()
+        if self.bench_no_can:
+          # 台架无 CAN: drain(wait_for_one=False) 即时返回, 而 monitor_time 只
+          # 记账不节流 -> 主循环全速空转(实测 carState ~782Hz, 95% 单核)。
+          # 按设计 100Hz 节流。
+          self.rk.keep_time()
+        else:
+          # 真 CAN: 主循环由 CAN 到达率驱动, 仅做 lag 记账(上游行为)
+          self.rk.monitor_time()
     finally:
       e.set()
       t.join()

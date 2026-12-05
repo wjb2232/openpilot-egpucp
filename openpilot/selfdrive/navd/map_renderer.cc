@@ -250,7 +250,7 @@ void MapRenderer::publish(const double render_time, const bool loaded) {
 
 #if 0
     //QString filename = QString("/home/yun/output_%1.png").arg(frame_id);
-    QString filename = QString("/data/output_%1.png").arg(frame_id);
+    QString filename = QString("/userdata/output_%1.png").arg(frame_id);
     QFile file(filename);
     printf("%s\n", filename.toUtf8().constData());
     if (file.open(QIODevice::WriteOnly)) {

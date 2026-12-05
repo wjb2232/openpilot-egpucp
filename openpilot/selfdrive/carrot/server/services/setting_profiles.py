@@ -17,7 +17,7 @@ from .params import (
 from .settings import get_settings_cached
 
 
-REPO_DIR = "/data/openpilot"
+REPO_DIR = "/userdata/openpilot"
 MAX_SETTING_PROFILES = 40
 MAX_PROFILE_NAME_LEN = 40
 

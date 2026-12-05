@@ -18,14 +18,18 @@ class Paths:
     elif PC:
       return str(Path(Paths.comma_home()) / "media" / "0" / "realdata")
     else:
-      return '/data/media/0/realdata/'
+      return '/userdata/media/0/realdata/'
 
   @staticmethod
   def swaglog_root() -> str:
+    # /userdata 只读的平台(如 DRIVE OS)通过环境变量重定向
+    env = os.environ.get('SWAGLOG_ROOT', '')
+    if env:
+      return env
     if PC:
       return os.path.join(Paths.comma_home(), "log")
     else:
-      return "/data/log/"
+      return "/userdata/log/"
 
   @staticmethod
   def swaglog_ipc() -> str:
@@ -46,10 +50,14 @@ class Paths:
 
   @staticmethod
   def stats_root() -> str:
+    # /userdata 只读的平台(如 DRIVE OS)通过环境变量重定向
+    env = os.environ.get('STATS_ROOT', '')
+    if env:
+      return env
     if PC:
       return str(Path(Paths.comma_home()) / "stats")
     else:
-      return "/data/stats/"
+      return "/userdata/stats/"
 
   @staticmethod
   def config_root() -> str:

@@ -1,0 +1,17 @@
+[Unit]
+Description=openpilot stack (DRIVE OS)
+After=network.target openpilot-byd-camerad.service
+Requires=openpilot-byd-camerad.service
+
+[Service]
+Type=simple
+User=nvidia
+WorkingDirectory=/home/nvidia
+ExecStart=/userdata/openpilot/launch_openpilot.sh
+Restart=always
+RestartSec=5
+KillMode=mixed
+KillSignal=SIGINT
+
+[Install]
+WantedBy=multi-user.target

@@ -45,7 +45,7 @@ MAX_LATITUDE = 85.05112878
 # Static basemap for the Web preview: one AMap request draws the roads, the
 # route line and the start/end markers, and auto-fits the whole polyline.
 STATIC_MAP_URL = 'https://restapi.amap.com/v3/staticmap'
-STATIC_MAP_CACHE_DIR = '/data/carrot/state/nav_preview'
+STATIC_MAP_CACHE_DIR = '/userdata/carrot/state/nav_preview'
 STATIC_MAP_MAX_POINTS = 60
 STATIC_MAP_MAX_BYTES = 2 * 1024 * 1024
 # 预览页 .frame 是正方形；高德 / Mapbox / OSM 离线三种底图统一这个尺寸，

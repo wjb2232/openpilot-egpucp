@@ -74,6 +74,39 @@ def get_local_ip():
     return f"Error: {e}"
 
 
+def _interface_is_live(name):
+  """网卡是否有载波。NO-CARRIER 的接口(如未接 USB 的 l4tbr0) flags 仍是 UP,
+  只有 operstate 能看出来; 读不到时保持旧行为不过滤。"""
+  try:
+    with open(f"/sys/class/net/{name}/operstate", encoding="ascii") as handle:
+      return handle.read().strip() in ("up", "unknown")
+  except OSError:
+    return True
+
+
+def fallback_local_ipv4():
+  """探测失败时的兜底: 枚举非回环、有载波的网卡地址。
+
+  不能用 socket.gethostbyname(gethostname()) —— Debian 会把主机名映射到
+  127.0.1.1, 广播出去后手机 App 显示回环地址、永远连不上。
+  这里不依赖 psutil(车机 python 没装), 用 fcntl ioctl 直接取地址。"""
+  if fcntl is None:
+    return None
+  for _index, name in socket.if_nameindex():
+    if name == "lo" or not _interface_is_live(name):
+      continue
+    try:
+      with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        packed = fcntl.ioctl(s.fileno(), 0x8915,  # SIOCGIFADDR
+                             struct.pack('256s', name.encode('utf-8')[:15]))
+      address = socket.inet_ntoa(packed[20:24])
+    except OSError:
+      continue
+    if address and address != "0.0.0.0" and not address.startswith("127."):
+      return address
+  return None
+
+
 class UdpTransport:
   """管理所有 UDP 端点与客户端生命周期。"""
 
@@ -290,7 +323,12 @@ class UdpTransport:
         # 只在尚未拿到地址时每帧尝试。
         try:
           if frame % 20 == 0 or self.local_ip_address == "0.0.0.0":
-            ip_address = socket.gethostbyname(socket.gethostname()) if not PC else get_local_ip()
+            # 必须先用默认路由探测: Debian 把主机名映射到 127.0.1.1, 设备上按
+            # hostname 解析会把回环地址广播给手机 App, 表现为主界面显示
+            # 127.0.1.1、连接永远失败。探测失败才回退 hostname 并过滤回环。
+            ip_address = get_local_ip()
+            if not ip_address or ip_address.startswith(("127.", "Error:")):
+              ip_address = fallback_local_ipv4()
             if ip_address != self.local_ip_address:
               self.local_ip_address = ip_address
               if self.message_builder is not None:

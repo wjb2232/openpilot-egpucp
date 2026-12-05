@@ -75,8 +75,11 @@ if not ffmpeg_shared:
 allowed_system_libs = {
   "EGL", "GLESv2", "GL",
   "Qt5Charts", "Qt5Core", "Qt5Gui", "Qt5Widgets",
-  "dl", "drm", "gbm",  "m", "pthread",
+  "dl", "drm", "gbm",  "m", "pthread", "z",
   "v4l2",  # Jetson NvMmlite 硬编 (libv4l2 为发行版标准库)
+  "ssl", "crypto", "OpenCL",  # 系统库 (navd 用)
+  "rt",    # glibc<2.34 的 shm_open/shm_unlink 在 librt 中
+  "zmq",   # 系统 libzmq (GCC9 ABI); wheel 内静态库为 GCC11+ 编译, ABI 不兼容
 }
 
 def _resolve_lib(env, name):
@@ -103,8 +106,12 @@ def _libflags(target, source, env, for_signature):
         libs.append(_resolve_lib(env, lib))
     else:
       libs.append(lib)
-  return _stripixes(env['LIBLINKPREFIX'], libs, env['LIBLINKSUFFIX'],
+  out = _stripixes(env['LIBLINKPREFIX'], libs, env['LIBLINKSUFFIX'],
                     env['LIBPREFIXES'], env['LIBSUFFIXES'], env, env['LIBLITERALPREFIX'])
+  # glibc < 2.34: shm_open/shm_unlink live in librt; must come after objects
+  if platform.system() != 'Darwin':
+    return [out, '-lrt']
+  return out
 
 scons_python_paths = [
   Dir("#").abspath,
@@ -122,6 +129,7 @@ env = Environment(
     "ACADOS_SOURCE_DIR": acados.DIR,
     "ACADOS_PYTHON_INTERFACE_PATH": acados.TEMPLATE_DIR,
     "TERA_PATH": acados.TERA_PATH,
+    "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
   },
   CCFLAGS=[
     "-g",
@@ -130,11 +138,6 @@ env = Environment(
     "-Wunused",
     "-Werror",
     "-Wshadow" if arch in ("Darwin", "larch64") else "-Wshadow=local",
-    "-Wno-unknown-warning-option",
-    "-Wno-inconsistent-missing-override",
-    "-Wno-c99-designator",
-    "-Wno-reorder-init-list",
-    "-Wno-vla-cxx-extension",
   ],
   CFLAGS=["-std=gnu11"],
   CXXFLAGS=["-std=c++1z"],
@@ -170,7 +173,6 @@ if arch == "Darwin":
   env["_RPATH"] = "${_concat(RPATHPREFIX, RPATH, RPATHSUFFIX, __env__)}"
 if arch != "larch64":
   env['_LIBFLAGS'] = _libflags
-
 # Arch-specific flags and paths
 if arch == "larch64":
   env["CC"] = "clang"
@@ -240,7 +242,7 @@ Export('envCython', 'np_version')
 Export('env', 'arch', 'acados', 'ffmpeg_libs')
 
 # Setup cache dir
-cache_dir = os.environ.get('SCONS_CACHE_DIR') or ('/data/scons_cache' if arch == "larch64" else '/tmp/scons_cache')
+cache_dir = os.environ.get('SCONS_CACHE_DIR') or ('/userdata/scons_cache' if arch == "larch64" else '/tmp/scons_cache')
 # Hold a stable, external guard for the entire SCons process, including clean,
 # so cooperating builds and cleanup cannot overlap. Builds wait for each other.
 # atexit retains the handle even after this SConstruct scope is discarded.

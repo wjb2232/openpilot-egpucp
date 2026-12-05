@@ -16,7 +16,7 @@ ADAPTER = 'org.bluez.Adapter1'
 
 async def radio_enabled():
   # BlueZ deliberately keeps the parent directory private because it contains bonds.
-  process = await asyncio.create_subprocess_exec('sudo', '-n', 'test', '-f', '/data/bluetooth/ENABLED',
+  process = await asyncio.create_subprocess_exec('sudo', '-n', 'test', '-f', '/userdata/bluetooth/ENABLED',
     stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
   try:
     return await asyncio.wait_for(process.wait(), 3) == 0

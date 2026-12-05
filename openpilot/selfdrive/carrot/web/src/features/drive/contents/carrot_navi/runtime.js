@@ -6,6 +6,7 @@ import { createCompositor } from "./compositor.js";
 import { createMse, DEFAULT_MIME } from "./mse.js";
 import { createTransport } from "./transport.js";
 import { createHealth } from "./health.js";
+import { createNavigationSources } from "./navigation_sources.js";
 
 const runtimeSingletons = new WeakMap();
 const EMPTY_RUNTIME = Object.freeze({});
@@ -64,6 +65,7 @@ export function createCarrotNaviRuntime(options = {}) {
   let streamGateCheckedAt = 0;
   let contentActive = options.contentActive === undefined ? true : Boolean(options.contentActive);
   let contentKeepWarm = false;
+  const sources = createNavigationSources(pane, target);
 
   const compositor = (options.createCompositor || createCompositor)({
     target,
@@ -179,12 +181,12 @@ function isEnvironmentEligible() {
     && sizeEligible
     && typeof target.Worker === "function"
     && Boolean(decoderMode());
-  if (localEligible) void refreshStreamGate();
-  return localEligible && streamGateKnown && streamGateAllowed;
+  if (localEligible && sources?.phoneAllowed !== false) void refreshStreamGate();
+  return localEligible && sources?.phoneAllowed !== false && streamGateKnown && streamGateAllowed;
 }
 
 function canRetainRuntime() {
-  return (contentActive || contentKeepWarm)
+  return sources?.phoneAllowed !== false && (contentActive || contentKeepWarm)
     && streamGateKnown
     && streamGateAllowed
     && typeof target.Worker === "function"
@@ -206,7 +208,7 @@ function syncIntro() {
   const splitState = split.snapshot();
   const presentation = compositor.snapshot();
   const transportState = transport.snapshot();
-  if (!navigationPaneVisible(splitState) || presentation.hasFrame) {
+  if (!navigationPaneVisible(splitState) || sources?.showsSurface || presentation.hasFrame) {
     intro.hide();
     ownershipSurface.hide();
     return false;
@@ -248,6 +250,14 @@ function syncIntro() {
       message: uiText("drive_content_status_recovering", "Recovering"),
       description: uiText("carrot_navi_intro_recovering_detail", "The screen will return automatically after recovery."),
     };
+  } else if (sources && streamGateKnown) {
+    const phone = health.sourceSnapshot();
+    status = {
+      kind: introStatus.UNAVAILABLE,
+      message: phone.fresh && phone.connected
+        ? uiText("web_navi_phone_wait", "等待 Carrot Navi 地图画面或路线")
+        : uiText("web_navi_phone_disconnected", "Carrot Navi 手机未连接"),
+    };
   } else {
     status = {
       kind: introStatus.PREPARING,
@@ -260,7 +270,7 @@ function syncIntro() {
 }
 
 function showStatus(mode, fallbackText) {
-  if (!statusEl || !navigationPaneVisible()) return;
+  if (!statusEl || !navigationPaneVisible() || sources?.showsSurface) return;
   const keys = {
     waiting: ["carrot_navi_waiting_video", "지도 영상 대기 중"],
     disconnected: ["carrot_navi_disconnected", "내비 연결 끊김 · 재연결 중"],
@@ -273,7 +283,7 @@ function showStatus(mode, fallbackText) {
 }
 
 function updateRuntimeStatus(now = target.performance.now(), introVisible = false) {
-  if (!statusEl || !navigationPaneVisible() || introVisible) {
+  if (!statusEl || !navigationPaneVisible() || sources?.showsSurface || introVisible) {
     if (statusEl) statusEl.hidden = true;
     return;
   }
@@ -310,6 +320,7 @@ function handlePresentedFrame() {
 }
 
 function handleNavigationState(state) {
+  sources?.setPhoneState(state);
   health.recordState(state);
   overlayStore.setState(state);
   evaluateSplit();
@@ -317,6 +328,7 @@ function handleNavigationState(state) {
 
 function handleStateDisconnected() {
   health.recordDisconnect();
+  sources?.setPhoneState(null);
   evaluateSplit();
 }
 
@@ -391,6 +403,13 @@ function handleWorkerMessage(message = {}) {
 
 function evaluateSplit() {
   const now = target.performance.now();
+  const phone = health.sourceSnapshot(now);
+  sources?.update({
+    visible: contentActive && layoutVisible && navigationPaneVisible(),
+    video: health.mapReady(now),
+    phoneFresh: phone.fresh,
+    phoneActive: (phone.fresh && phone.connected) || transport.snapshot().ownershipBlocked,
+  });
   updateRuntimeStatus(now, syncIntro());
 }
 
@@ -569,6 +588,7 @@ target.addEventListener("carrot:websettingschange", (event) => {
     evaluateEnvironment();
   }
 });
+sources?.onChange(evaluateEnvironment);
 documentRoot.addEventListener("visibilitychange", evaluateEnvironment);
 target.addEventListener("carrot:languagechange", evaluateSplit);
 if (target.visualViewport) target.visualViewport.addEventListener("resize", evaluateEnvironment, { passive: true });

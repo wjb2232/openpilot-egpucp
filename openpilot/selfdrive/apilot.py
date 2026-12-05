@@ -2,8 +2,8 @@
 import os
 import json
 
-folder_path = "/data/params/d"
-output_file = "/data/backup_params.json"
+folder_path = "/userdata/params/d"
+output_file = "/userdata/backup_params.json"
 
 result = []
 

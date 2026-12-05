@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 import time
 
-DIRECTORY = Path('/data/signal-color-shadow')
+DIRECTORY = Path('/userdata/signal-color-shadow')
 MODEL_SHA256 = 'c091fad2b08d9a59e0e061413ec62ec181a77f371791d6f78e6a5bd61b148d06'
 REFERENCE_SIZE = (1344, 760)
 CLASSES = ('background', 'red', 'green')
@@ -181,7 +181,7 @@ def run(directory=DIRECTORY, duration=None):
     configure_worker_scheduling()
     for name in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
       os.environ[name] = '1'
-    sys.path.insert(0, '/data/signal-model-shadow/runtime')
+    sys.path.insert(0, '/userdata/signal-model-shadow/runtime')
     import onnxruntime as ort
     from msgq.visionipc import VisionIpcClient, VisionStreamType
     from openpilot.common.swaglog import cloudlog

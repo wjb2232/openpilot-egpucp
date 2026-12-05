@@ -33,6 +33,10 @@ from openpilot.selfdrive.navd.helpers import Coordinate
 from openpilot.selfdrive.navigation.source import RouteSource, coordinates as route_coordinates
 from openpilot.common.constants import CV
 
+# 运行时路径可通过环境变量覆盖，DriveOS 默认使用 /userdata。
+TOGGLE_VALUES_PATH = os.environ.get("CARROT_TOGGLE_VALUES_PATH", "/userdata/toggle_values.json")
+TMUX_LOG = os.environ.get("CARROT_TMUX_LOG", "/userdata/media/tmux.log")
+
 from openpilot.selfdrive.carrot.carrot_serv import CarrotServ
 from openpilot.selfdrive.carrot.curve_speed import VisionCurveSpeed, curve_speed
 from openpilot.selfdrive.carrot.carrot_navi_control import CarrotNaviControl, parse_carrot_navi_control
@@ -790,10 +794,19 @@ class CarrotMan:
 
   def make_tmux_data(self):
     try:
-      subprocess.run("rm -f /data/media/tmux.log; tmux capture-pane -pq -S-1000 > /data/media/tmux.log", shell=True, capture_output=True, text=False, check=True)
-      subprocess.run("/data/openpilot/openpilot/selfdrive/apilot.py", shell=True, capture_output=True, text=False)
+      subprocess.run(f"rm -f {TMUX_LOG}; tmux capture-pane -pq -S-1000 > {TMUX_LOG}", shell=True, capture_output=True, text=False, check=True)
+    except Exception:
+      # 无 tmux 会话的平台(如直接 nohup 启动的 DRIVE OS): 落一条说明, 不让诊断流程报错
+      try:
+        with open(TMUX_LOG, "w") as f:
+          f.write("tmux session not available on this platform\n")
+      except OSError:
+        return False
+    try:
+      apilot = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "apilot.py"))
+      subprocess.run(apilot, shell=True, capture_output=True, text=False)
       from openpilot.common.egpu_diagnostics import append_report
-      append_report('/data/media/tmux.log')
+      append_report(TMUX_LOG)
       return True
     except Exception as e:
       print(f"TMUX creation error: {e}")
@@ -834,13 +847,13 @@ class CarrotMan:
     settings_path = None
     if send_settings:
       self.save_toggle_values()
-      settings_path = "/data/toggle_values.json"
+      settings_path = TOGGLE_VALUES_PATH
 
     response = post_tmux_web(
       url,
       headers,
       payload,
-      "/data/media/tmux.log",
+      TMUX_LOG,
       settings_path,
       requests.post,
     )
@@ -974,7 +987,7 @@ class CarrotMan:
       "flags": 4,
     }
 
-    tmux_path = "/data/media/tmux.log"
+    tmux_path = TMUX_LOG
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     branch = self._param_text("GitBranch", "unknown").replace("/", "__")
     files = []
@@ -994,7 +1007,7 @@ class CarrotMan:
           truncated = head + b"\n\n===== DISCORD TMUX TRUNCATED =====\n\n" + tail
           files.append(("files[0]", (f"{tmux_why}-{stamp}-{branch}-truncated.txt", truncated, "text/plain")))
 
-      toggle_path = "/data/toggle_values.json"
+      toggle_path = TOGGLE_VALUES_PATH
       if send_settings and os.path.exists(toggle_path) and os.path.getsize(toggle_path) <= DISCORD_TMUX_FILE_MAX_BYTES:
         toggle_file = open(toggle_path, "rb")
         opened_files.append(toggle_file)
@@ -1074,7 +1087,7 @@ class CarrotMan:
   def save_toggle_values(self):
     try:
       toggle_values = self.get_all_toggle_values()
-      file_path = os.path.join('/data', 'toggle_values.json')
+      file_path = TOGGLE_VALUES_PATH
       with open(file_path, 'w') as file:
         json.dump(toggle_values, file, indent=2)
     except Exception as e:

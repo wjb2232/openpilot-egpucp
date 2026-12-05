@@ -4,4 +4,4 @@
 pkill -2 -f system.updated.updated
 
 # Remove pending update
-rm -f /data/safe_staging/finalized/.overlay_consistent
+rm -f /userdata/safe_staging/finalized/.overlay_consistent

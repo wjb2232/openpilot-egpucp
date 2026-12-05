@@ -32,7 +32,7 @@ def sync_system_time_from_browser(epoch_ms: int, timezone_name: str, debug: bool
   target_epoch = int(epoch_ms // 1000)
   diff_sec = target_epoch - server_epoch
 
-  localtime_path = "/data/etc/localtime"
+  localtime_path = os.environ.get("LOCALTIME_PATH", "/userdata/etc/localtime")
   timezone_name = (timezone_name or "").strip() or "UTC"
   zoneinfo_path = f"/usr/share/zoneinfo/{timezone_name}"
 
@@ -73,12 +73,10 @@ def sync_system_time_from_browser(epoch_ms: int, timezone_name: str, debug: bool
       log(f"timezone already matched: {timezone_name}")
     else:
       try:
-        if os.path.exists(localtime_path) or os.path.islink(localtime_path):
-          subprocess.run(["sudo", "rm", "-f", localtime_path], check=True)
-          result["steps"].append({"remove_localtime": localtime_path})
-          log(f"removed existing localtime: {localtime_path}")
-
-        subprocess.run(["sudo", "ln", "-s", zoneinfo_path, localtime_path], check=True)
+        if os.access(os.path.dirname(localtime_path), os.W_OK):
+          subprocess.run(["ln", "-sfnT", zoneinfo_path, localtime_path], check=True)
+        else:
+          subprocess.run(["sudo", "-n", "ln", "-sfnT", zoneinfo_path, localtime_path], check=True)
         result["steps"].append({"set_timezone_link": zoneinfo_path})
         log(f"timezone set to: {timezone_name}")
       except subprocess.CalledProcessError as e:

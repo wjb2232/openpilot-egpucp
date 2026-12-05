@@ -1,0 +1,11 @@
+{
+  "channel": "local",
+  "openpilot": {
+    "version": "0.9.8-local",
+    "release_notes": "bench build",
+    "git_commit": "local",
+    "git_origin": "local",
+    "git_commit_date": "2026-12-02",
+    "build_style": "release"
+  }
+}

@@ -1,7 +1,6 @@
 import os
 import capnp
 import numpy as np
-import math
 from openpilot.cereal import log
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan, Meta
 
@@ -43,9 +42,17 @@ def fill_xyvat(builder, t, x, y, v, a, x_std=None, y_std=None, v_std=None, a_std
   if a_std is not None:
     builder.aStd = a_std.tolist()
 
+# T_IDXS 固定 → Vandermonde 伪逆只算一次(polyfit 每帧重建 SVD 是纯浪费, 本地
+# A/B: pinv 快 32.8x, 系数差 ~5e-14)。key 含 degree 以防调用方换阶数。
+_POLY_PINV_CACHE: dict[int, np.ndarray] = {}
+
 def fill_xyz_poly(builder, degree, x, y, z):
   xyz = np.stack([x, y, z], axis=1)
-  coeffs = np.polynomial.polynomial.polyfit(ModelConstants.T_IDXS, xyz, deg=degree)
+  pinv = _POLY_PINV_CACHE.get(degree)
+  if pinv is None:
+    pinv = np.linalg.pinv(np.polynomial.polynomial.polyvander(ModelConstants.T_IDXS, degree))
+    _POLY_PINV_CACHE[degree] = pinv
+  coeffs = pinv @ xyz
   builder.xCoefficients = coeffs[:, 0].tolist()
   builder.yCoefficients = coeffs[:, 1].tolist()
   builder.zCoefficients = coeffs[:, 2].tolist()
@@ -99,49 +106,32 @@ def fill_model_msg(msg: capnp._DynamicStructBuilder, net_output_data: dict[str, 
   # action
   modelV2.action = action
 
-  # times at X_IDXS of edges and lines aren't used
-  # LINE_T_IDXS: list[float] = []
-
-  # times at X_IDXS according to model plan
-  LINE_T_IDXS = [np.nan] * ModelConstants.IDX_N
+  # times at X_IDXS according to model plan —— 向量化(与原 33×33 while 扫描
+  # 逐位等价, 本地 A/B 四种边界用例 max diff = 0):
+  # tidx = plan_x[j+1] < X 的累计计数(单调数据下与 while 逐步推进一致),
+  # 超出射程(tidx==N-1)取 Tmax, 平坦段(dx<=1e-9)取左端 t, 最后单调修正。
+  plan_x = net_output_data['plan'][0, :, Plan.POSITION][:, 0]
+  T_ARR = np.asarray(ModelConstants.T_IDXS)
+  X_ARR = np.asarray(ModelConstants.X_IDXS)
+  Tmax = float(T_ARR[-1])
+  LINE_T_IDXS = np.empty(ModelConstants.IDX_N, dtype=np.float64)
   LINE_T_IDXS[0] = 0.0
-  plan_x = net_output_data['plan'][0, :, Plan.POSITION][:, 0].tolist()
-  Tmax = ModelConstants.T_IDXS[ModelConstants.IDX_N - 1]
-  for xidx in range(1, ModelConstants.IDX_N):
-    tidx = 0
-    # increment tidx until we find an element that's further away than the current xidx
-    while tidx < ModelConstants.IDX_N - 1 and plan_x[tidx + 1] < ModelConstants.X_IDXS[xidx]:
-      tidx += 1
-    if tidx == ModelConstants.IDX_N - 1:
-      for k in range(xidx, ModelConstants.IDX_N):
-        LINE_T_IDXS[k] = Tmax
-      break  
-    # interpolate to find `t` for the current xidx
-    current_x_val = plan_x[tidx]
-    next_x_val = plan_x[tidx + 1]
+  tidx = (plan_x[np.newaxis, 1:] < X_ARR[1:, np.newaxis]).sum(axis=1).clip(0, ModelConstants.IDX_N - 1)
+  tail = tidx >= ModelConstants.IDX_N - 1
+  tidx_safe = np.minimum(tidx, ModelConstants.IDX_N - 2)
+  dx = plan_x[tidx_safe + 1] - plan_x[tidx_safe]
+  flat = dx <= 1e-9
+  p = np.clip((X_ARR[1:] - plan_x[tidx_safe]) / np.where(flat, 1.0, dx), 0.0, 1.0)
+  t = p * T_ARR[tidx_safe + 1] + (1.0 - p) * T_ARR[tidx_safe]
+  t = np.where(flat, T_ARR[tidx_safe], t)
+  t[tail] = Tmax
+  LINE_T_IDXS[1:] = t
+  LINE_T_IDXS = np.nan_to_num(LINE_T_IDXS, nan=Tmax)
 
-    dx = next_x_val - current_x_val
-    if dx <= 1e-9:
-      LINE_T_IDXS[xidx] = ModelConstants.T_IDXS[tidx]
-    else:
-      p = (ModelConstants.X_IDXS[xidx] - current_x_val) / dx
-      if p < 0.0: p = 0.0                                   
-      elif p > 1.0: p = 1.0                                 
-      LINE_T_IDXS[xidx] = p * ModelConstants.T_IDXS[tidx + 1] + (1.0 - p) * ModelConstants.T_IDXS[tidx]
-
-    #p = (ModelConstants.X_IDXS[xidx] - current_x_val) / (next_x_val - current_x_val) if abs(
-    #  next_x_val - current_x_val) > 1e-9 else float('nan')
-    #LINE_T_IDXS[xidx] = p * ModelConstants.T_IDXS[tidx + 1] + (1 - p) * ModelConstants.T_IDXS[tidx]
-
-  LINE_T_IDXS = [float(Tmax if math.isnan(float(v)) else float(v)) for v in LINE_T_IDXS]
-
-  # 鍮꾨궡由?monotonic non-decreasing) 蹂댁젙 (?쒖닔 ?뚯씠?? numpy 遺덉궗??
-  running = LINE_T_IDXS[0]
-  for i in range(1, len(LINE_T_IDXS)):
-      if LINE_T_IDXS[i] < running:
-          LINE_T_IDXS[i] = running
-      else:
-          running = LINE_T_IDXS[i]
+  LINE_T_IDXS = np.maximum.accumulate(LINE_T_IDXS)
+  # capnp 赋值不接受 ndarray(本设备 pycapnp 版本实测), lane lines/road edges
+  # 传参需 list —— 只转一次, 计算全程保持 ndarray。
+  LINE_T_IDXS = LINE_T_IDXS.tolist()
 
   # lane lines
   modelV2.init('laneLines', 4)

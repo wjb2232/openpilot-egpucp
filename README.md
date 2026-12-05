@@ -1,5 +1,13 @@
 # carrotpilot
 
+## BYD 990CP / DRIVE OS 台架移植
+
+此分支从 p3663-0001、DRIVE OS `6.0.11.0-37191679`、BYD 固件 `4.10.08_2026-04-23_0` 的拆车台架提取，源码路径为 `/userdata/openpilot`。该设备没有 Git 元数据，分支以 GitHub 的 `egpucp` 为基线叠加实机源码；基线已有而部署目录缺失的开发文件不视为删除。仅供离车台架实验，不用于实车驾驶。
+
+- [`scripts/usbgpu/driveos-990cp`](scripts/usbgpu/driveos-990cp) 包含相机、GNSS、openpilot 服务模板、离线 Python 依赖清单和只读预检。不要直接启用服务：先补齐资产，确认固件及相机变体相同、CAN 接口均为 `down`。Xorg dummy 配置只在需要台架 UI 且目标已有 Xorg dummy 驱动时使用。
+- 此分支不是全量系统镜像。需从有权分发的同版本台架或构建产物补齐 `/applog/op_deps/python`（Python 3.12.16）、`/applog/op_deps/venv`（`.venv` 指向它）、对应的 `pydeps`、AArch64 原生构建产物及 TRT 8.6.15 的 N16 引擎。不要把仓库原有的 Jetson 资产当作这些文件的替代品。
+- 对照 [`runtime.sha256`](scripts/usbgpu/driveos-990cp/runtime.sha256) 补齐相机、GNSS、GPU warp 与模型资产。在目标机以 `nvidia` 运行 `bash /userdata/openpilot/scripts/usbgpu/driveos-990cp/check-runtime.sh`。准备新的可写参数与日志目录，不复制源机私有参数、日志和车辆记录。预检通过后仍需在目标机验证冷启动、相机画面、IMU、GNSS 和模型推理。
+
 [한국어](#한국어) · [English](#english) · [简体中文](#简体中文)
 
 [사용 설명서](https://g4iwnl.gitbook.io/carrotpilot) · [CarrotPilot Wiki](https://github.com/ajouatom/openpilot/wiki)

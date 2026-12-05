@@ -2,7 +2,7 @@
 from pathlib import Path
 import time
 
-DIRECTORY = Path('/data/signal-color-shadow')
+DIRECTORY = Path('/userdata/signal-color-shadow')
 PARAM = 'SignalAssistMode'
 _params = None
 _mode = 0

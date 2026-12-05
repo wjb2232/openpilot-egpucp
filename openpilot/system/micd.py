@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import time
+
 import numpy as np
 from functools import cache
 import threading
@@ -103,7 +105,14 @@ class Mic:
 
   def micd_thread(self):
     # sounddevice must be imported after forking processes
-    import sounddevice as sd
+    try:
+      import sounddevice as sd
+    except OSError as exc:
+      # 无 PortAudio 的平台(如 DRIVE OS): 常驻待机, 避免 manager 反复拉起崩溃刷屏
+      cloudlog.error(f"micd: sounddevice unavailable ({exc}); idling without mic input")
+      while True:
+        time.sleep(60)
+      return
 
     with self.get_stream(sd) as stream:
       cloudlog.info(f"micd stream started: {stream.samplerate=} {stream.channels=} {stream.dtype=} {stream.device=}, {stream.blocksize=}")

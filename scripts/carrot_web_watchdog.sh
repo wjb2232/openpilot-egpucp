@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 
-DIR="${1:-/data/openpilot}"
+DIR="${1:-/userdata/openpilot}"
 PY_BIN="${2:-$(command -v python3 || command -v python || true)}"
 PID_FILE="${CARROT_WEB_PID_FILE:-/tmp/carrot_web_watchdog.pid}"
 LOCK_FILE="${CARROT_WEB_LOCK_FILE:-/tmp/carrot_web_watchdog.lock}"
@@ -38,16 +38,16 @@ printf '%s\n' "$$" > "$PID_FILE"
 trap cleanup EXIT
 trap 'exit 0' INT TERM
 export CARROT_WEB_EXTERNAL=1
-# Params 必须与 manager 栈同源 (/data/params)。缺了它 Params() 会落回
+# Params 必须与 manager 栈同源 (/userdata/params)。缺了它 Params() 会落回
 # $HOME/.comma/params, web 端选车/改参数会"写成功但运行栈读不到"。
-export PARAMS_ROOT=/data/params
+export PARAMS_ROOT="${PARAMS_ROOT:-/userdata/params}"
 # 自包含 PYTHONPATH: systemd/ssh 等裸环境拉起时也要能 import aiohttp/openpilot。
 # 只给 pydeps + 仓库根两段 —— 不能加 $DIR/openpilot 那段, 它会把根目录 tools
 # 遮蔽成 openpilot/tools (无 jetlink), b1_monitor 的 tools.jetlink 导入会炸。
 export PYTHONPATH="$DIR/pydeps:$DIR${PYTHONPATH:+:$PYTHONPATH}"
 
 while true; do
-  # The updater can replace /data/openpilot while this watchdog survives. In
+  # The updater can replace /userdata/openpilot while this watchdog survives. In
   # that case its cwd points at the deleted checkout, and a logical `cd` can
   # keep using that stale inode when $PWD still has the same path. Re-enter the
   # physical checkout before every launch so Python always starts in the

@@ -35,12 +35,12 @@ import urllib.parse
 import urllib.request
 import zlib
 
-STATIC_CACHE_DIR = '/data/carrot/state/nav_preview'
+STATIC_CACHE_DIR = '/userdata/carrot/state/nav_preview'
 STATIC_MAX_BYTES = 2 * 1024 * 1024
 
-ARCHIVE_DIR = '/data/carrot/state/nav_offline'
-STATE_PATH = '/data/carrot/state/nav_offline.json'
-PMTILES_BIN = '/data/carrot/bin/pmtiles'
+ARCHIVE_DIR = '/userdata/carrot/state/nav_offline'
+STATE_PATH = '/userdata/carrot/state/nav_offline.json'
+PMTILES_BIN = '/userdata/carrot/bin/pmtiles'
 # protomaps 每日构建只保留最近几天，过期 404；重装底图源时改成当天最近可用日期
 DEFAULT_PLANET = 'https://build.protomaps.com/20261121.pmtiles'
 CITY_ZOOM = 15          # 和 renderer.py 的 ZOOM 一致，导航渲染图的实际精度
@@ -245,7 +245,7 @@ def status(archive_dir: str = ARCHIVE_DIR, state_path: str = STATE_PATH) -> dict
   if cli.get('state') == 'running' and time.time() - float(cli.get('started_at') or 0) > 900:
     cli = dict(cli, state='error', message='安装被中断（设备可能重启过）')
   try:
-    free = shutil.disk_usage(archive_dir if os.path.isdir(archive_dir) else '/data').free
+    free = shutil.disk_usage(archive_dir if os.path.isdir(archive_dir) else '/userdata').free
   except OSError:
     free = 0
   return {'provider': get_provider(state_path), 'providers': list(PROVIDERS),
@@ -509,7 +509,7 @@ def _run_extract(name: str, bbox, zoom: int, output: str,
           if progress['percent'] != previous:
             progress['message'] = f'裁剪中 {progress["percent"]}%'
             _save_progress(progress, state_path)
-            # 归档是边下边写的，空间告急就提前收手，别把 /data 写满
+            # 归档是边下边写的，空间告急就提前收手，别把 /userdata 写满
             try:
               if shutil.disk_usage(archive_dir).free < MIN_FREE_BYTES:
                 stopped_for_space = True

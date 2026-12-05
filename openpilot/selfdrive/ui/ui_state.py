@@ -121,6 +121,7 @@ class UIState:
     self.usbgpu_loading: bool = False
     self.usbgpu_active: bool = False
     self.usbgpu_startup_failed: bool = False
+    self.local_n16_active: bool = False
     self.jetlink_badge = None
 
     self.update_params()
@@ -239,6 +240,10 @@ class UIState:
     self.usbgpu_loading = self.params.get_bool("UsbGpuLoading")
     self.usbgpu_active = self.params.get_bool("UsbGpuActive")
     self.usbgpu_startup_failed = self.params.get_bool("UsbGpuStartupFailed")
+    # The board-local N16 shares runtime flags with eGPU, not its compile lifecycle.
+    self.local_n16_active = (self.usbgpu_active and not self.usbgpu_present
+                             and not self.usbgpu_startup_failed
+                             and self.params.get("CarrotLocalModel") == "n16-trt")
     self.usbgpu_recovery_badge = recovery_badge(read_egpu_recovery())
     from openpilot.common.jetlink_status import badge
     self.jetlink_badge = badge()

@@ -6,7 +6,7 @@ HEADER="$ROOT/openpilot/common/params_keys.h"
 MODULE="$ROOT/openpilot/common/params_pyx.so"
 CACHE_DIR="${SCONS_CACHE_DIR:-/tmp/scons_cache}"
 if [ -z "${SCONS_CACHE_DIR:-}" ] && [ -f /TICI ]; then
-  CACHE_DIR="/data/scons_cache"
+  CACHE_DIR="${SCONS_CACHE_DIR:-/applog/op_deps/scons_cache}"
 fi
 
 # Hold the cache guard across output removal, SCons, validation and stamp writes.

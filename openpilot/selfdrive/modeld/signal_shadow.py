@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-SHADOW_DIR = Path('/data/signal-model-shadow')
+SHADOW_DIR = Path('/userdata/signal-model-shadow')
 BASE_SIZE = 2576
 SHADOW_SIZE = 99
 ROWS = np.array([15 * t + c for t in range(33) for c in (0, 3, 6)])
