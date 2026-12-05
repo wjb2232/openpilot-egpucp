@@ -606,6 +606,7 @@ window.CarrotTranslations.register("ko", {
     web_navi_source_auto: "자동",
     web_navi_byd: "순정 고정밀 지도",
     web_navi_byd_route: "순정 경로",
+    web_navi_byd_road_cache: "순정 도로 중심선 (캐시)",
     web_navi_phone_route: "당근네비 경로",
     web_navi_byd_checking: "순정 고정밀 지도 확인 중",
     web_navi_byd_missing: "순정 고정밀 지도 미연결",

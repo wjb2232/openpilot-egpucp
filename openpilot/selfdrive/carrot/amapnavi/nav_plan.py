@@ -108,10 +108,17 @@ def _get_json(url: str, timeout: float) -> dict[str, Any]:
   return parsed
 
 
+def preview_points(points: list) -> list:
+  """Sample at most PREVIEW_POINTS while retaining both route endpoints."""
+  if len(points) <= PREVIEW_POINTS:
+    return points
+  last = len(points) - 1
+  return [points[round(index * last / (PREVIEW_POINTS - 1))] for index in range(PREVIEW_POINTS)]
+
+
 def _payload(provider: str, coordinates, distance: float, duration: float, steps: int) -> dict[str, Any]:
   points = [(float(point[0]), float(point[1])) for point in coordinates]
-  # ceil so the result never exceeds PREVIEW_POINTS; keep at least one point
-  points = points[::max(1, -(-len(points) // PREVIEW_POINTS))]
+  points = preview_points(points)
   return {'provider': provider, 'steps': int(steps), 'distance': float(distance), 'duration': float(duration),
           'points': [[round(lon, 6), round(lat, 6)] for lon, lat in points]}
 
@@ -256,7 +263,7 @@ def candidates(origin, destination, *, amap_key: str, timeout: float = 8., pref:
       continue
     seen.add(signature)
     # _polyline 已经把 GCJ-02 换算回 WGS84，这里只做抽稀（与预览同一坐标系）
-    points = coordinates[::max(1, -(-len(coordinates) // PREVIEW_POINTS))]
+    points = preview_points(coordinates)
     if pref_meta:
       label = pref_meta[1] if index == 0 else f'备选{index}'
     else:

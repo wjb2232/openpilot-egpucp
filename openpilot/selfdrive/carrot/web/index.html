@@ -140,6 +140,7 @@
   <link rel="stylesheet" href="/css/generated/settings.css" />
   <link rel="stylesheet" href="/css/generated/tools.css" />
   <link rel="stylesheet" href="/css/pages/drive.css?v=camera-overlay-sync" />
+  <link rel="stylesheet" href="/css/vendor/leaflet/leaflet.css" />
   <link rel="stylesheet" href="/css/pages/carrot_navi.css" />
   <link rel="stylesheet" href="/css/components/mini_hud.css" />
   <link rel="stylesheet" href="/css/responsive.css" />
@@ -756,9 +757,36 @@
           <canvas id="carrotNaviOverlayCanvas" class="carrot-navi-pane__overlay" aria-label="Carrot Navi guidance"></canvas>
           <div id="carrotNaviStatus" class="carrot-navi-pane__status" hidden></div>
           <div class="carrot-navi-pane__geometry" data-navi-geometry hidden>
-            <canvas aria-label="导航路线"></canvas>
+            <div class="carrot-navi-pane__map" data-navi-map aria-label="导航地图" hidden></div>
+            <div class="carrot-navi-pane__destination-direction" data-map-destination-direction hidden>↑ 目的地</div>
             <span data-navi-geometry-label role="status"></span>
+            <div class="carrot-navi-pane__zoom" data-navi-zoom hidden>
+              <button type="button" data-map-zoom="in" aria-label="放大地图">+</button>
+              <button type="button" data-map-zoom="out" aria-label="缩小地图">−</button>
+              <button type="button" data-map-zoom="fit">适应</button>
+              <button type="button" data-map-zoom="overview" aria-pressed="false" hidden>全程</button>
+              <button type="button" data-map-zoom="locate" disabled>定位到自己</button>
+              <select data-map-layer aria-label="地图底图" hidden>
+                <option value="road">道路图</option>
+                <option value="satellite">卫星图</option>
+              </select>
+            </div>
+            <span class="carrot-navi-pane__tile-status" data-map-tile-status role="status" hidden>在线底图暂不可用</span>
           </div>
+          <details class="carrot-navi-pane__destinations" data-bench-nav hidden>
+            <summary>搜索目的地</summary>
+            <div class="carrot-navi-pane__search">
+              <form>
+                <input type="search" aria-label="目的地" placeholder="地点或地址" minlength="2" maxlength="200" required>
+                <button type="submit">搜索</button>
+              </form>
+              <p data-bench-nav-status role="status"></p>
+              <div data-bench-nav-results></div>
+              <button type="button" data-bench-nav-clear hidden>返回原车地图</button>
+            </div>
+          </details>
+          <button class="carrot-navi-pane__end-nav" type="button" data-bench-nav-end hidden>结束导航</button>
+          <p class="carrot-navi-pane__end-error" data-bench-nav-end-error role="alert" hidden></p>
           <select class="carrot-navi-pane__source" data-navi-source aria-label="导航地图来源">
             <option value="auto" data-i18n="web_navi_source_auto">自动</option>
             <option value="byd" data-i18n="web_navi_byd">原车高精地图</option>
@@ -962,6 +990,8 @@
   </div>
 
   <script src="/js/generated/app.js"></script>
+  <script src="/js/vendor/leaflet/leaflet.js"></script>
+  <script src="/js/vendor/leaflet/leaflet-rotate-0.3.0.js"></script>
   <script src="/js/generated/drive.js"></script>
   <script src="/js/vendor/plyr.min.js?v=3.7.8"></script>
   <script src="/js/vendor/qrcode-generator.js?v=1.4.4"></script>

@@ -18,7 +18,7 @@ from openpilot.selfdrive.navd.helpers import (Coordinate, coordinate_from_param,
                                     minimum_distance,
                                     parse_banner_instructions)
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.navigation.helpers import ParkedPosition
+from openpilot.selfdrive.navigation.helpers import ParkedPosition, latest_gps_source
 from openpilot.selfdrive.navd import carrot_route  # carrot: AMap route provider hook
 
 
@@ -61,6 +61,7 @@ class RouteEngine:
     self.last_bearing = None
 
     self.gps_ok = False
+    self.route_origin_valid = False
     self.localizer_valid = False
     self.position = ParkedPosition()
 
@@ -131,20 +132,30 @@ class RouteEngine:
     if not self.gps_ok:
       msg = messaging.new_message('navInstruction', valid=False)
       self.pm.send('navInstruction', msg)
-      return
 
     try:
-      self.recompute_route()
-      self.send_instruction()
+      if self.route_origin_valid:
+        self.recompute_route()
+      if self.gps_ok:
+        self.send_instruction()
     except Exception:
       cloudlog.exception("navd.failed_to_compute")
 
   def update_location(self):
     gps = self.position.update(self.sm, max_poll_gap=1.5)
     self.localizer_valid = self.gps_ok = gps is not None
+    self.route_origin_valid = self.gps_ok
     if gps is not None:
       self.last_position = Coordinate(gps.latitude, gps.longitude)
       self.last_bearing = gps.bearing
+      return
+    # Routing from a fresh fix does not require a course over ground.
+    source = latest_gps_source(self.sm, require_heading=False)
+    if source is not None:
+      fix = self.sm[source]
+      self.last_position = Coordinate(fix.latitude, fix.longitude)
+      self.last_bearing = None
+      self.route_origin_valid = True
 
   def recompute_route(self):
     if self.last_position is None or not self.mapbox_token:

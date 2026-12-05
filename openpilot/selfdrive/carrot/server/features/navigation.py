@@ -182,8 +182,7 @@ def _navd_route_points(message) -> list:
         points.append([lon, lat])
   except (AttributeError, TypeError, ValueError):
     return []
-  # 与候选接口一致地下采样，超长路线不至于拖慢 Leaflet
-  return points[::max(1, -(-len(points) // nav_plan.PREVIEW_POINTS))]
+  return nav_plan.preview_points(points)
 
 
 async def active_route(request):

@@ -590,6 +590,7 @@ window.CarrotTranslations.register("en", {
     web_navi_source_auto: "Auto",
     web_navi_byd: "OEM HD map",
     web_navi_byd_route: "OEM route",
+    web_navi_byd_road_cache: "OEM road centerlines (cached)",
     web_navi_phone_route: "Carrot Navi route",
     web_navi_byd_checking: "Checking the OEM HD map",
     web_navi_byd_missing: "OEM HD map feed is not connected",

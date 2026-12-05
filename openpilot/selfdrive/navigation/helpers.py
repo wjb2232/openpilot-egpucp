@@ -38,12 +38,13 @@ def navigation_input(maneuvers: Any, traveled: float) -> np.ndarray:
   return navigation
 
 
-def latest_gps_source(sm) -> str | None:
+def latest_gps_source(sm, *, require_heading=True) -> str | None:
   """The service with the freshest usable GPS fix, or None."""
   now = time.monotonic()
   sources = [s for s in ('gpsLocation', 'gpsLocationExternal')
              if sm.valid[s] and sm[s].hasFix and 0 <= now - sm.recv_time[s] < 2
-             and all(math.isfinite(v) for v in (sm[s].latitude, sm[s].longitude, sm[s].bearingDeg, sm[s].speed))
+             and all(math.isfinite(v) for v in (sm[s].latitude, sm[s].longitude, sm[s].speed))
+             and (not require_heading or math.isfinite(sm[s].bearingDeg))
              and abs(sm[s].latitude) <= 85.05112878 and abs(sm[s].longitude) <= 180]
   return max(sources, key=lambda s: sm.logMonoTime[s]) if sources else None
 

@@ -504,6 +504,7 @@ window.CarrotTranslations.register("zh", {
     web_navi_source_auto: "自动",
     web_navi_byd: "原车高精地图",
     web_navi_byd_route: "原车路线",
+    web_navi_byd_road_cache: "原车道路中心线（缓存）",
     web_navi_phone_route: "Carrot Navi 路线",
     web_navi_byd_checking: "正在检查原车高精地图",
     web_navi_byd_missing: "原车高精地图未接入",
