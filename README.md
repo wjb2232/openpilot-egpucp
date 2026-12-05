@@ -5,7 +5,8 @@
 此分支从 p3663-0001、DRIVE OS `6.0.11.0-37191679`、BYD 固件 `4.10.08_2026-04-23_0` 的拆车台架提取，源码路径为 `/userdata/openpilot`。该设备没有 Git 元数据，分支以 GitHub 的 `egpucp` 为基线叠加实机源码；基线已有而部署目录缺失的开发文件不视为删除。仅供离车台架实验，不用于实车驾驶。
 
 - [`scripts/usbgpu/driveos-990cp`](scripts/usbgpu/driveos-990cp) 包含相机、GNSS、openpilot 服务模板、离线 Python 依赖清单和只读预检。不要直接启用服务：先补齐资产，确认固件及相机变体相同、CAN 接口均为 `down`。Xorg dummy 配置只在需要台架 UI 且目标已有 Xorg dummy 驱动时使用。
-- 此分支不是全量系统镜像。需从有权分发的同版本台架或构建产物补齐 `/applog/op_deps/python`（Python 3.12.16）、`/applog/op_deps/venv`（`.venv` 指向它）、对应的 `pydeps`、AArch64 原生构建产物及 TRT 8.6.15 的 N16 引擎。不要把仓库原有的 Jetson 资产当作这些文件的替代品。
+- 在联网工作站运行 `bash tools/op.sh download-990cp ./990cp-deps`，再将整个输出目录离线拷到台架。命令从 [990cp-deps-v1](https://github.com/wjb2232/openpilot-egpucp/releases/tag/990cp-deps-v1) 获取固定清单，再从 Astral 和 PyPI 下载 AArch64 Python 3.12.16 与锁定的 wheel；逐文件验证 SHA256，不解包、不安装、不启动服务。目录省略时默认为当前目录下的 `990cp-deps`。
+- 此分支不是全量系统镜像。下载包不含现成环境；仍需在台架上准备 `/applog/op_deps/python`、`/applog/op_deps/venv`（`.venv` 指向它）及对应的 `pydeps`。系统库、AArch64 原生构建产物、OEM 相机配置、相机/GNSS 运行件及 TRT 8.6.15 的 N16 引擎不在该 Release，须由有权提供的同版本来源补齐。不要拿仓库原有的 Jetson 资产替代。
 - 对照 [`runtime.sha256`](scripts/usbgpu/driveos-990cp/runtime.sha256) 补齐相机、GNSS、GPU warp 与模型资产。在目标机以 `nvidia` 运行 `bash /userdata/openpilot/scripts/usbgpu/driveos-990cp/check-runtime.sh`。准备新的可写参数与日志目录，不复制源机私有参数、日志和车辆记录。预检通过后仍需在目标机验证冷启动、相机画面、IMU、GNSS 和模型推理。
 
 [한국어](#한국어) · [English](#english) · [简体中文](#简体中文)
