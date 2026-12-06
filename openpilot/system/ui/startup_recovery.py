@@ -208,10 +208,10 @@ def main():
     rl.close_window()
     return
   touch = TouchPress()
-  touch_log = TouchLog(Path('/data/startup_recovery_touch.jsonl'))
+  touch_log = TouchLog(Path('/userdata/startup_recovery_touch.jsonl'))
 
   def logged_reboot():
-    touch_log.record('reboot', sync=True, request_exists=Path('/data/rebuild_all.request').exists())
+    touch_log.record('reboot', sync=True, request_exists=Path('/userdata/carrot/state/rebuild_all.request').exists())
     reboot_device()
 
   update = RecoveryUpdate(ROOT, reboot=logged_reboot)

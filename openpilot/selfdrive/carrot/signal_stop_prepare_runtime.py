@@ -10,7 +10,7 @@ import numpy as np
 from openpilot.selfdrive.carrot.signal_assist_runtime import SignalAssistRuntime, requested, MAX_BYTES
 from openpilot.selfdrive.carrot.signal_stop_prepare import SignalStopPrepare, housing_range, housing_alignment, night_lamp_support
 
-ENABLE_PATH = Path('/data/signal-color-shadow/stop_prepare_enabled')
+ENABLE_PATH = Path('/userdata/signal-color-shadow/stop_prepare_enabled')
 OBSERVATION_PATH = Path('/dev/shm/carrot_signal_prepare_observation.json')
 
 

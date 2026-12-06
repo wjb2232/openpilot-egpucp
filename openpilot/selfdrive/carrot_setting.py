@@ -3,8 +3,8 @@ import os
 import json
 from openpilot.common.params import Params
 
-folder_path = Params().get_param_path() #"/data/params/d"
-#output_file = "/data/backup_params.json"
+folder_path = Params().get_param_path() #"/userdata/params/d"
+#output_file = "/userdata/backup_params.json"
 output_file = os.path.join(folder_path, "backup_params.json")
 
 result = []

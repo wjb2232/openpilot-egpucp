@@ -51,7 +51,7 @@ def main() -> int:
     print(str(exc), file=sys.stderr)
     print("", file=sys.stderr)
     print("Suggested commands:", file=sys.stderr)
-    print("  cd /data/openpilot", file=sys.stderr)
+    print("  cd /userdata/openpilot", file=sys.stderr)
     print("  rm -f prebuilt", file=sys.stderr)
     print("  python openpilot/system/manager/build.py", file=sys.stderr)
     return 1

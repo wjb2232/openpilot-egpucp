@@ -4,7 +4,7 @@
  *
  * 여기서 실제 쓰기가 일어난다:
  *   1. apply_preset  — 서버가 param 7개 일괄 적용 (복원 경로에서는 건너뜀)
- *   2. complete      — /data/carrot/state/intro.json 에 완료 기록
+ *   2. complete      — /userdata/carrot/state/intro.json 에 완료 기록
  *
  * 복원으로 온 경우(ctx.restored)에는 프리셋을 적용하지 않는다.
  * 백업이 이미 담고 있는 값을 프리셋으로 덮어쓰면 안 된다.

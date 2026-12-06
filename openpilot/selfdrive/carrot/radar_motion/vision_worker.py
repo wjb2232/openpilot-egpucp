@@ -17,7 +17,7 @@ import time
 import cv2
 import numpy as np
 
-ROOT = "/data/openpilot_egpucp"
+ROOT = "/userdata/openpilot_egpucp"
 sys.path.insert(0, ROOT)
 sys.path.insert(0, ROOT + "/openpilot")
 

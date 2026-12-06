@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import time
 
-ENROLLED = Path('/data/carrot/b1-monitor.json')
+ENROLLED = Path('/userdata/carrot/b1-monitor.json')
 STATUS = Path('/dev/shm/carrot-b1-link.json')
 LABELS = {
   'updating': ('S3 · 업데이트', (96, 218, 243)),

@@ -12,6 +12,20 @@ from openpilot.system.webrtc import webrtcd
 from openpilot.system.webrtc.carrot_session import get_stream, on_shutdown, stream_session_cleanup_context
 
 
+CAMERA_NAMES = {0: "road", 1: "driver", 2: "wideRoad"}
+
+
+async def get_cameras(_request: web.Request) -> web.Response:
+  try:
+    from msgq.visionipc import VisionIpcClient
+    streams = VisionIpcClient.available_streams("camerad", block=False)
+    cameras = [name for stream_type, name in CAMERA_NAMES.items() if stream_type in streams]
+    return web.json_response({"cameras": cameras})
+  except Exception as e:
+    cloudlog.exception("[webrtcd] failed discovering Carrot Vision cameras")
+    return web.json_response({"ok": False, "error": str(e)}, status=503)
+
+
 def carrot_webrtcd_thread(host: str, port: int, debug: bool) -> None:
   webrtcd._set_carrot_vision_active(False)
   logging_level = logging.DEBUG if debug else logging.INFO
@@ -25,6 +39,7 @@ def carrot_webrtcd_thread(host: str, port: int, debug: bool) -> None:
   app.cleanup_ctx.append(stream_session_cleanup_context)
   app.on_shutdown.append(on_shutdown)
   app.router.add_post("/stream", get_stream)
+  app.router.add_get("/cameras", get_cameras)
   app.router.add_post("/notify", webrtcd.post_notify)
   app.router.add_get("/schema", webrtcd.get_schema)
   app.router.add_route("OPTIONS", "/{tail:.*}", webrtcd.handle_cors_preflight)

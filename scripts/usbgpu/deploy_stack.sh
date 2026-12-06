@@ -24,6 +24,13 @@ DRY=0
 say() { echo "[deploy_stack] $*"; }
 run() { if [ "$DRY" = 1 ]; then say "DRY: $*"; else "$@"; fi }
 
+# 本脚本面向 Jetson 的 /data 布局; DRIVE OS 等没有可写 /data 的平台直接跳过,
+# 避免误写门户参数/覆盖本机自编译 plan。
+if [ ! -d /data ] || [ ! -w /data ]; then
+  say "非 Jetson 环境 (/data 不存在或不可写), 跳过 TRT 栈部署"
+  exit 0
+fi
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ASSETS="$ROOT/scripts/usbgpu/assets"
 PARAMS_D="${PARAMS_D:-/data/params/d}"

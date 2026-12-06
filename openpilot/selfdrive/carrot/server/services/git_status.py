@@ -8,7 +8,7 @@ from openpilot.common.async_process import run_process
 from openpilot.common.repo_update import RepoBusyError, repo_lock
 
 
-REPO_DIR = "/data/openpilot"
+REPO_DIR = "/userdata/openpilot"
 GIT_STATUS_TTL = 600.0
 GIT_STATUS_POLL_INTERVAL = 60.0
 FETCH_TIMEOUT = 25.0

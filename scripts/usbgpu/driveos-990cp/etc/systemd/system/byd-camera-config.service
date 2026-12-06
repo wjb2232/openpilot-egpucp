@@ -1,0 +1,13 @@
+[Unit]
+Description=Mount BYD 6G dual camera YUV config overrides
+DefaultDependencies=no
+After=local-fs.target
+Before=com.byd.systemd.cameraAccess.service com.byd.systemd.imageCodec.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /home/nvidia/byd_cam/apply_mount.sh
+
+[Install]
+WantedBy=multi-user.target

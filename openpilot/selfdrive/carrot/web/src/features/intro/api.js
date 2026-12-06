@@ -31,7 +31,7 @@ globalThis.CarrotIntroApi = (() => {
     return j;
   }
 
-  /* 웹 UI 언어. web_settings 는 /data/carrot/state/web_settings.json 에 저장되어
+  /* 웹 UI 언어. web_settings 는 /userdata/carrot/state/web_settings.json 에 저장되어
      git reset 에도 살아남는다. */
   const setLanguage = (lang) => isPreview()
     ? previewResult("set_language")

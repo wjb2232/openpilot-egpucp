@@ -1,5 +1,16 @@
 # carrotpilot
 
+## BYD 990CP / DRIVE OS 台架移植
+
+此分支从 p3663-0001、DRIVE OS `6.0.11.0-37191679`、BYD 固件 `4.10.08_2026-04-23_0` 的拆车台架提取，源码路径为 `/userdata/openpilot`。该设备没有 Git 元数据，分支以 GitHub 的 `egpucp` 为基线叠加实机源码；基线已有而部署目录缺失的开发文件不视为删除。仅供离车台架实验，不用于实车驾驶。
+
+- [`scripts/usbgpu/driveos-990cp`](scripts/usbgpu/driveos-990cp) 包含相机、GNSS、openpilot 服务模板、离线 Python 依赖清单和只读预检。不要直接启用服务：先补齐资产，确认固件及相机变体相同、CAN 接口均为 `down`。Xorg dummy 配置只在需要台架 UI 且目标已有 Xorg dummy 驱动时使用。
+- 在联网工作站运行 `bash tools/op.sh download-990cp ./990cp-deps`，再将整个输出目录离线拷到台架。命令从 [990cp-deps-v1](https://github.com/wjb2232/openpilot-egpucp/releases/tag/990cp-deps-v1) 获取固定清单，再从 Astral 和 PyPI 下载 AArch64 Python 3.12.16 与锁定的 wheel；逐文件验证 SHA256，不解包、不安装、不启动服务。目录省略时默认为当前目录下的 `990cp-deps`。
+- 此分支不是全量系统镜像。下载包不含现成环境；仍需在台架上准备 `/applog/op_deps/python`、`/applog/op_deps/venv`（`.venv` 指向它）及对应的 `pydeps`。系统库由目标固件提供，不从源机复制；不要拿仓库原有的 Jetson 资产替代。
+- 从有权提供的同版本台架或离线备份取得 [`runtime.sha256`](scripts/usbgpu/driveos-990cp/runtime.sha256) 中的九项：相机程序、曝光库、GNSS DDS、两个 GPU warp 库、TRT 8.6.15 N16 引擎、挂载脚本和两份 `mr_x2` 相机配置。这些文件不在 Git 或公开 Release 中。将它们放入本地输入目录，保留清单路径去掉开头 `/` 后的层级，例如 `990cp-input/applog/op_deps/n16/n16_local.plan`。
+- 在 Linux 工作站运行 `python3 scripts/usbgpu/driveos-990cp/import-runtime.py ./990cp-input ./990cp-runtime`。输出目录必须尚不存在，且其父目录已存在。导入只从白名单复制文件，写入前及复制后均核对 SHA256；不安装、不执行运行件、不挂载、不启动服务。暂存目录仅供授权人员使用，不要上传或分发。在提供另行确认可公开分发的运行资产时，可用 `--public-root` 指定同样结构的第二个输入目录；不要把 Python 下载目录当作运行资产来源。
+- 由台架维护人员按清单中的绝对路径安装已暂存文件，并按目标服务账号配置属主与权限。不要复制密钥、源机私有参数、日志或车辆记录；应新建可写的参数与日志目录。随后以 `nvidia` 运行 `bash /userdata/openpilot/scripts/usbgpu/driveos-990cp/check-runtime.sh`。预检通过不代表可直接启动；仍需在目标台架验证冷启动、相机画面、IMU、GNSS 和模型推理。
+
 [한국어](#한국어) · [English](#english) · [简体中文](#简体中文)
 
 [사용 설명서](https://g4iwnl.gitbook.io/carrotpilot) · [CarrotPilot Wiki](https://github.com/ajouatom/openpilot/wiki)

@@ -132,7 +132,7 @@ def run(directory=DIRECTORY, duration=None, backend_override=None):
     configure_worker_scheduling()
     for name in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
       os.environ[name] = '1'
-    sys.path.insert(0, '/data/signal-model-shadow/runtime')
+    sys.path.insert(0, '/userdata/signal-model-shadow/runtime')
     import cv2
     import numpy as np
     from msgq.visionipc import VisionIpcClient, VisionStreamType

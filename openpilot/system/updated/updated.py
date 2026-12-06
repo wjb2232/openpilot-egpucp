@@ -23,7 +23,7 @@ from openpilot.system.version import get_build_metadata
 from openpilot.system.updated.process import run
 
 LOCK_FILE = os.getenv("UPDATER_LOCK_FILE", "/tmp/safe_staging_overlay.lock")
-STAGING_ROOT = os.getenv("UPDATER_STAGING_ROOT", "/data/safe_staging")
+STAGING_ROOT = os.getenv("UPDATER_STAGING_ROOT", "/userdata/safe_staging")
 
 OVERLAY_UPPER = os.path.join(STAGING_ROOT, "upper")
 OVERLAY_METADATA = os.path.join(STAGING_ROOT, "metadata")
@@ -276,10 +276,17 @@ class Updater:
     return False
 
   def get_branch(self, path: str) -> str:
-    return run(["git", "rev-parse", "--abbrev-ref", "HEAD"], path).rstrip()
+    try:
+      return run(["git", "rev-parse", "--abbrev-ref", "HEAD"], path).rstrip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+      # 有些部署是直接拷贝的目录, 没有 .git; 不能让 updater 因此崩掉
+      return ""
 
   def get_commit_hash(self, path: str = OVERLAY_MERGED) -> str:
-    return run(["git", "rev-parse", "HEAD"], path).rstrip()
+    try:
+      return run(["git", "rev-parse", "HEAD"], path).rstrip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+      return ""
 
   def set_params(self, update_success: bool, failed_count: int, exception: str | None) -> None:
     self.params.put("UpdateFailedCount", failed_count)
@@ -325,12 +332,16 @@ class Updater:
         branch = self.get_branch(basedir)
         commit = self.get_commit_hash(basedir)[:7]
         version = read_version(basedir)
+      except Exception:
+        cloudlog.exception("updater.get_description")
 
+      # 非标准仓库(如无 .git 的部署目录)没有提交时间: 描述缺日期即可, 不刷 traceback
+      try:
         commit_unix_ts = run(["git", "show", "-s", "--format=%ct", "HEAD"], basedir).rstrip()
         dt = datetime.datetime.fromtimestamp(int(commit_unix_ts))
         commit_date = dt.strftime("%b %d")
       except Exception:
-        cloudlog.exception("updater.get_description")
+        pass
       return f"{version} / {branch} / {commit} / {commit_date}"
     self.params.put("UpdaterCurrentDescription", get_description(BASEDIR))
     self.params.put("UpdaterCurrentReleaseNotes", parse_release_notes(BASEDIR))

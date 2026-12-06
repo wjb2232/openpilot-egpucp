@@ -17,7 +17,7 @@ from openpilot.system.hardware import HARDWARE, AGNOS
 from openpilot.system.version import get_build_metadata
 
 MAX_CACHE_SIZE = 4e9 if "CI" in os.environ else 2e9
-CACHE_DIR = Path(os.environ.get("SCONS_CACHE_DIR") or ("/data/scons_cache" if AGNOS else "/tmp/scons_cache"))
+CACHE_DIR = Path(os.environ.get("SCONS_CACHE_DIR") or ("/userdata/scons_cache" if AGNOS else "/tmp/scons_cache"))
 
 TOTAL_SCONS_NODES = 2705
 MAX_BUILD_PROGRESS = 100
@@ -281,7 +281,7 @@ def build(spinner: Spinner, dirty: bool = False, minimal: bool = False) -> None:
     compile_output += scons.stdout.read().split(b'\n')
     if is_cache_lock_failure(compile_output) or any(b'SCons cache is in use:' in line for line in compile_output):
       message = ("SCons cache lock failed; cache preserved. Reboot to let the launcher repair "
-                 "/data/scons_cache, or check for another running build.")
+                 "/userdata/scons_cache, or check for another running build.")
       print(message)
       spinner.update(message)
       compile_output.append(message.encode('utf8'))

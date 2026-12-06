@@ -126,6 +126,23 @@ def c3x_lite(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("HardwareC3xLite")
 
 
+def encoderd_enabled(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # D 项: fake 相机验证阶段(DISABLE_ENCODERD=1)无编码需求 —— 省一个 ~40% 的
+  # 核, 且根除 NvMedia/CUDA context 与 modeld 的争用(modeld 里的 SIGSTOP hack
+  # 也可随之失效)。真机或需要 qcamera 录制时置 DISABLE_ENCODERD=0 覆盖。
+  return os.getenv('DISABLE_ENCODERD') != '1'
+
+def camerad_enabled(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # 本机真 camerad 缺 libnvbufsurface.so 秒退, manager 每秒重拉拖满一个核;
+  # 视觉流由 fake_camerad 提供, 故默认禁用(DISABLE_CAMERAD=0 恢复真取流)。
+  return os.getenv('DISABLE_CAMERAD') != '1'
+
+def sensord_enabled(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # 本机无 /dev/ttyTHS2, sensord 启动即崩并每秒重启(924 行 Traceback/3min);
+  # 本机从未产出过 sensorEvents, 禁用零功能损失(DISABLE_SENSORD=0 恢复)。
+  return os.getenv('DISABLE_SENSORD') != '1'
+
+
 
 def enable_cluster_hud(started, params, CP: car.CarParams) -> bool:
   return cluster_hud_active(params)
@@ -134,7 +151,7 @@ procs = [
   DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid"),
 
   NativeProcess("loggerd", "openpilot/system/loggerd", ["./loggerd"], logging),
-  NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], only_onroad),
+  NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], and_(only_onroad, encoderd_enabled)),
   # Preserve generic multi-camera WebRTC for notCar users. Carrot Vision on a
   # real device is road-only and independently enabled by CarrotVisionEnabled.
   NativeProcess("stream_encoderd", "openpilot/system/loggerd", ["./encoderd", "--stream"], notcar),
@@ -143,7 +160,7 @@ procs = [
   NativeProcess("carrot_vision_encoderd", "openpilot/system/loggerd", ["./encoderd", "--carrot-vision-road"], and_(iscar, enable_webrtc)),
   PythonProcess("logmessaged", "openpilot.system.logmessaged", always_run),
 
-  NativeProcess("camerad", "openpilot/system/camerad", ["./camerad"], driverview, enabled=not WEBCAM),
+  NativeProcess("camerad", "openpilot/system/camerad", ["./camerad"], and_(driverview, camerad_enabled), enabled=not WEBCAM),
   PythonProcess("webcamerad", "openpilot.tools.webcam.camerad", always_run, enabled=WEBCAM),
   PythonProcess("proclogd", "openpilot.system.proclogd", only_onroad, enabled=platform.system() != "Darwin"),
   PythonProcess("journald", "openpilot.system.journald", only_onroad, platform.system() != "Darwin"),
@@ -154,7 +171,7 @@ procs = [
   PythonProcess("signalcolord", "openpilot.selfdrive.modeld.signal_color_shadow", signal_color_observer, spawn=True),
   PythonProcess("jetlinkd", "openpilot.selfdrive.modeld.jetlink.daemon", always_run, enabled=TICI, restart_if_crash=True),
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", enable_dm_model, enabled=(WEBCAM or not PC)),
-  PythonProcess("sensord", "openpilot.system.sensord.sensord", only_onroad, enabled=not PC),
+  PythonProcess("sensord", "openpilot.system.sensord.sensord", and_(only_onroad, sensord_enabled), enabled=not PC),
   PythonProcess("ui", "openpilot.selfdrive.ui.ui", always_run, restart_if_crash=True),
   PythonProcess("soundd", "openpilot.selfdrive.ui.soundd", driverview),
   PythonProcess("locationd", "openpilot.selfdrive.locationd.locationd", only_onroad),

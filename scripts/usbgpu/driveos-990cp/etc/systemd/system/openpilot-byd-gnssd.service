@@ -1,0 +1,17 @@
+[Unit]
+Description=BYD GnssAccess DDS to openpilot GPS
+After=openpilot.service com.byd.systemd.gnssAccess.service
+PartOf=openpilot.service
+
+[Service]
+Type=simple
+User=nvidia
+WorkingDirectory=/userdata/openpilot
+Environment=PYTHONPATH=/userdata/openpilot/pydeps:/userdata/openpilot
+Environment=PARAMS_ROOT=/applog/op_deps/params
+ExecStart=/userdata/openpilot/.venv/bin/python3 /etc/systemd/system/openpilot-byd-gnssd/gnssd.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=openpilot.service

@@ -4,7 +4,7 @@ from pathlib import Path
 import time
 
 # Outside the repo so git reset/clean cannot drop it.
-REBUILD_REQUEST_PATH = Path('/data/rebuild_all.request')
+REBUILD_REQUEST_PATH = Path('/userdata/carrot/state/rebuild_all.request')
 
 
 def request_full_rebuild(path: Path = REBUILD_REQUEST_PATH):

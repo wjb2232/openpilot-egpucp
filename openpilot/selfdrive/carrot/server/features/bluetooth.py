@@ -129,10 +129,10 @@ async def mutate(request):
         if type(body.get('enabled')) is not bool:
           raise ValueError('enabled must be boolean')
         await client.close()
-        commands = ([['sudo', '-n', 'mkdir', '-p', '/data/bluetooth'],
-                     ['sudo', '-n', 'touch', '/data/bluetooth/ENABLED'],
+        commands = ([['sudo', '-n', 'mkdir', '-p', '/userdata/bluetooth'],
+                     ['sudo', '-n', 'touch', '/userdata/bluetooth/ENABLED'],
                      ['sudo', '-n', 'systemctl', 'start', 'carrot-bluetooth-radio']] if body['enabled'] else
-                    [['sudo', '-n', 'rm', '-f', '/data/bluetooth/ENABLED'],
+                    [['sudo', '-n', 'rm', '-f', '/userdata/bluetooth/ENABLED'],
                      ['sudo', '-n', 'systemctl', 'stop', 'carrot-bluetooth-radio'],
                      ['sudo', '-n', 'systemctl', 'stop', 'bluetooth']])
         for command in commands:

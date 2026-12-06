@@ -37,6 +37,15 @@ def test_new_position_without_heading_cannot_orient_model_map(sm):
   assert helpers.navigation_position(sm).latitude == 37.
 
 
+def test_fresh_gps_position_without_heading_is_available_for_initial_routing(sm):
+  sm.valid['carrotMan'] = False
+  sm['gpsLocation'].bearingDeg = float('nan')
+  assert helpers.navigation_position(sm) is None
+  assert helpers.latest_gps_source(sm, require_heading=False) == 'gpsLocation'
+  sm.recv_time['gpsLocation'] = 8.
+  assert helpers.latest_gps_source(sm, require_heading=False) is None
+
+
 @pytest.mark.parametrize('field,value', [('positionFixMonoTime', 8_000_000_000), ('positionMonoTime', 9_000_000_000),
                                        ('positionFixMonoTime', 11_000_000_000), ('xPosLat', float('nan'))])
 def test_rebroadcast_cannot_renew_stale_or_invalid_fused_position(sm, field, value):

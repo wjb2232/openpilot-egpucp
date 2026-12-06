@@ -5,13 +5,13 @@ that can answer "is this a fresh install" (the only outbound call is the
 fire-and-forget heartbeat in services/heartbeat.py). Deciding locally also
 works offline, which is the normal state of a freshly flashed device.
 
-Flag file: CARROT_STATE_DIR/intro.json  (/data/carrot/state/intro.json)
+Flag file: CARROT_STATE_DIR/intro.json  (/userdata/carrot/state/intro.json)
 That directory is OUTSIDE the git working tree on purpose — the reset/sync
 tools run `git clean -xfd`, which would wipe an in-repo flag and make the
 intro reappear after every reset. See config.CARROT_DATA_DIR.
 
 Scope: per DEVICE, not per browser. Swapping phones must not re-trigger it.
-A factory reset / reflash wipes /data and the intro returns — that is the
+A factory reset / reflash wipes /userdata and the intro returns — that is the
 correct meaning of "first install".
 
 

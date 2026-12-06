@@ -196,7 +196,7 @@ class SystemStatsSampler:
 
     @staticmethod
     def _read_disk_used_percent() -> float | None:
-        for path in (Path("/data"), Path("/")):
+        for path in (Path("/userdata"), Path("/")):
             try:
                 usage = shutil.disk_usage(path)
             except OSError:

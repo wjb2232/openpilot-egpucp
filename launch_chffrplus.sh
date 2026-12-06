@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null && pwd )"
+# 本脚本内部大量使用相对路径(openpilot/system/manager、./manager.py 等),
+# 必须从仓库根目录运行; 无论从哪里调用都切到自身目录。
+cd "$DIR" || exit 1
 
 source "$DIR/launch_env.sh"
 
@@ -473,9 +476,30 @@ BUILD_STATE_RESET=0
 
 SCONS_CACHE="${SCONS_CACHE_DIR:-/tmp/scons_cache}"
 if [ -z "${SCONS_CACHE_DIR:-}" ] && [ -f /TICI ]; then
-  SCONS_CACHE="/data/scons_cache"
+  SCONS_CACHE="/userdata/scons_cache"
 fi
 export SCONS_CACHE_DIR="$SCONS_CACHE"
+# C1: 设备验证期 UI headless(窗口仍初始化, 仅跳过软光栅绘制, 省 ~1 整核)。
+# 本地调试画面时置 SKIP_UI_DRAW=0 覆盖。
+# BYD VNC (:99) must render; other sessions retain the bench default.
+if [ "${DISPLAY:-}" = :99 ] && [ "${RAYLIB_BACKEND:-}" = desktop ] && [ -S /tmp/.X11-unix/X99 ]; then
+  export SKIP_UI_DRAW="${SKIP_UI_DRAW:-0}"
+else
+  export SKIP_UI_DRAW="${SKIP_UI_DRAW:-1}"
+fi
+# D: fake 相机验证阶段禁用 encoderd(省 ~40% 一核 + 根除 GPU context 争用)。
+# 需要录制 qcamera 视频时置 DISABLE_ENCODERD=0 覆盖。
+export DISABLE_ENCODERD="${DISABLE_ENCODERD:-1}"
+# E: 本机 camerad 缺 libnvbufsurface.so 每秒崩启, 视觉流由 fake_camerad 提供,
+# 故默认禁用; 真机取流时置 DISABLE_CAMERAD=0。
+# sensord: 板载 imu330ba 走按设备匹配的 evdev 时默认启用(实测 100Hz);
+# 无该节点的 devkit(UART IMU) 仍默认禁用; 两分支均可用 DISABLE_SENSORD 显式覆盖。
+export DISABLE_CAMERAD="${DISABLE_CAMERAD:-1}"
+if [ -n "${IMU_EVDEV_PATH:-}" ] && [ -c "$IMU_EVDEV_PATH" ]; then
+  export DISABLE_SENSORD="${DISABLE_SENSORD:-0}"
+else
+  export DISABLE_SENSORD="${DISABLE_SENSORD:-1}"
+fi
 SCONS_CACHE_GUARD="${SCONS_CACHE}.build.lock"
 
 # Run "$@" holding the SCons cache guard, the flock SConstruct holds for a whole
@@ -558,8 +582,8 @@ function heal_scons_cache {
 
 # Persist rebuild requests outside the repository so repository cleanup cannot
 # remove them. Request creation must not require a working build environment.
-REBUILD_REQUEST="/data/rebuild_all.request"
-REBUILD_LOG="/data/rebuild_all.last.log"
+REBUILD_REQUEST="/userdata/carrot/state/rebuild_all.request"
+REBUILD_LOG="/userdata/carrot/state/rebuild_all.last.log"
 
 function consume_rebuild_request {
   [ -f "$REBUILD_REQUEST" ] || return 0
@@ -641,6 +665,16 @@ cleanup_previous_instance() {
     _openpilot_self_or_ancestor "$p" && continue
     kill -9 "$p" 2>/dev/null && n=$((n + 1))
   done
+  # multiprocessing 子进程(如 carrot_man)的 cmdline 是 spawn_main, 上面的模式匹配不到;
+  # 父 manager 被杀后它们会变成 ppid=1 的孤儿, 继续占住 7712/7713 等端口,
+  # 导致新实例 carrot_navi bind 失败。按 cwd 归属清理。
+  for p in $(pgrep -f "multiprocessing\.spawn" 2>/dev/null || true); do
+    _openpilot_self_or_ancestor "$p" && continue
+    case "$(readlink "/proc/$p/cwd" 2>/dev/null)" in
+      "$DIR/openpilot/system/manager"|"$DIR/openpilot"|"$DIR")
+        kill -9 "$p" 2>/dev/null && n=$((n + 1)) ;;
+    esac
+  done
   # 名单之外的残留 (改名/孙进程) 用端口兜底
   fuser -k 6999/tcp 7000/tcp 7712/tcp 7713/tcp 7714/tcp 7714/udp 7705/udp 8088/tcp 8888/tcp >/dev/null 2>&1 || true
   if [ "$n" -gt 0 ]; then
@@ -693,11 +727,11 @@ function launch {
       echo "${DIR} has been modified, skipping overlay update installation"
     else
       if [ -f "${STAGING_ROOT}/finalized/.overlay_consistent" ]; then
-        if [ ! -d /data/safe_staging/old_openpilot ]; then
+        if [ ! -d "${STAGING_ROOT}/old_openpilot" ]; then
           echo "Valid overlay update found, installing"
           LAUNCHER_LOCATION="${BASH_SOURCE[0]}"
 
-          mv $DIR /data/safe_staging/old_openpilot
+          mv $DIR "${STAGING_ROOT}/old_openpilot"
           mv "${STAGING_ROOT}/finalized" $DIR
           cd $DIR
 
@@ -713,18 +747,22 @@ function launch {
   fi
 
   # handle pythonpath
-  ln -sfn $(pwd) /data/pythonpath
+  if [ -w /userdata ]; then
+    ln -sfn "$DIR" /userdata/pythonpath
+  fi
   PYDEPS="$DIR/pydeps"
   mkdir -p "$PYDEPS"
   export PYTHONPATH="$PYDEPS:$PWD${PYTHONPATH:+:$PYTHONPATH}"
 
   # Keep recovery access available even when an OS update or source build fails.
-  if [ ! -f /data/params/d/GithubSshKeys ]; then
-    echo -n openpilot > /data/params/d/GithubUsername
-    cat /usr/comma/setup_keys > /data/params/d/GithubSshKeys
-  fi
-  if [ "$(cat /data/params/d/SshEnabled 2>/dev/null)" != "1" ]; then
-    echo -n 1 > /data/params/d/SshEnabled
+  if [ -r /usr/comma/setup_keys ] && [ -d /userdata/params/d ]; then
+    if [ ! -f /userdata/params/d/GithubSshKeys ]; then
+      echo -n openpilot > /userdata/params/d/GithubUsername
+      cat /usr/comma/setup_keys > /userdata/params/d/GithubSshKeys
+    fi
+    if [ "$(cat /userdata/params/d/SshEnabled 2>/dev/null)" != "1" ]; then
+      echo -n 1 > /userdata/params/d/SshEnabled
+    fi
   fi
   (
     exec 9>&-
@@ -753,14 +791,14 @@ function launch {
   fi
 
   # A Rebuild All request and an unusable SCons cache must be handled before the
-  # Params build, which shares /data/scons_cache; otherwise a failure there would
+  # Params build, which shares /userdata/scons_cache; otherwise a failure there would
   # keep them pending.
   if ! heal_scons_cache; then
-    show_startup_failure "SCons cache is unusable and could not be removed: /data/scons_cache"
+    show_startup_failure "SCons cache is unusable and could not be removed: /userdata/scons_cache"
     return 1
   fi
   if ! consume_rebuild_request; then
-    show_startup_failure "Rebuild All cleanup failed; see /data/rebuild_all.last.log"
+    show_startup_failure "Rebuild All cleanup failed; see /userdata/carrot/state/rebuild_all.last.log"
     return 1
   fi
 

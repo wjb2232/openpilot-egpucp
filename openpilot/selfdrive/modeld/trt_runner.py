@@ -10,8 +10,20 @@ its own context to avoid clobbering tinygrad's current-context state. We create
 a dedicated context on init and push/pop it around every execute + memcpy.
 """
 import ctypes
+import glob
 import numpy as np
 import tensorrt as trt
+
+
+def _load_library(patterns: list[str]) -> ctypes.CDLL:
+  """按 ldconfig 名称或 glob 路径加载第一个可用的库, 兼容不同 CUDA 版本/安装位置。"""
+  for pattern in patterns:
+    for path in sorted(glob.glob(pattern), reverse=True) or [pattern]:
+      try:
+        return ctypes.CDLL(path)
+      except OSError:
+        continue
+  raise OSError(f"cannot load any of {patterns}")
 
 
 class TrtRunner:
@@ -24,14 +36,11 @@ class TrtRunner:
     self.plan_path = plan_path
     self.feedback_pairs = dict(feedback_pairs or {})
     self._d2h_outputs = d2h_outputs  # IO 布局建立后再解析(None = 全部)
-    logger = trt.Logger(trt.Logger.WARNING)
-    runtime = trt.Runtime(logger)
-    with open(plan_path, 'rb') as f:
-      self.engine = runtime.deserialize_cuda_engine(f.read())
-    self.ctx = self.engine.create_execution_context()
 
     # cudart + cuda driver API
-    self.cudart = ctypes.CDLL('/usr/local/cuda/lib64/libcudart.so.13')
+    self.cudart = _load_library(['libcudart.so', 'libcudart.so.11.*', 'libcudart.so.12.*',
+                                 '/usr/local/cuda/lib64/libcudart.so*',
+                                 '/usr/local/cuda-*/lib64/libcudart.so*'])
     self.cudart.cudaMalloc.restype = ctypes.c_int
     self.cudart.cudaFree.restype = ctypes.c_int
     self.cudart.cudaMemcpy.restype = ctypes.c_int
@@ -45,7 +54,32 @@ class TrtRunner:
     self.cudart.cudaMemset.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t]
     self.cudart.cudaMemset.restype = ctypes.c_int
     self.cudart.cudaDeviceSynchronize.argtypes = []
-    self.drv = ctypes.CDLL('/usr/lib/aarch64-linux-gnu/libcuda.so')
+    # CUDA Graph 路径 (CUDA 11.4 runtime API 签名)
+    self.cudart.cudaStreamCreateWithFlags.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_uint]
+    self.cudart.cudaStreamCreateWithFlags.restype = ctypes.c_int
+    self.cudart.cudaStreamDestroy.argtypes = [ctypes.c_void_p]
+    self.cudart.cudaStreamSynchronize.argtypes = [ctypes.c_void_p]
+    self.cudart.cudaStreamSynchronize.restype = ctypes.c_int
+    self.cudart.cudaMemcpyAsync.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_void_p]
+    self.cudart.cudaMemcpyAsync.restype = ctypes.c_int
+    self.cudart.cudaHostAlloc.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_size_t, ctypes.c_uint]
+    self.cudart.cudaHostAlloc.restype = ctypes.c_int
+    self.cudart.cudaFreeHost.argtypes = [ctypes.c_void_p]
+    self.cudart.cudaFreeHost.restype = ctypes.c_int
+    self.cudart.cudaStreamBeginCapture.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    self.cudart.cudaStreamBeginCapture.restype = ctypes.c_int
+    self.cudart.cudaStreamEndCapture.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    self.cudart.cudaStreamEndCapture.restype = ctypes.c_int
+    self.cudart.cudaGraphInstantiate.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+    self.cudart.cudaGraphInstantiate.restype = ctypes.c_int
+    self.cudart.cudaGraphLaunch.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    self.cudart.cudaGraphLaunch.restype = ctypes.c_int
+    self.cudart.cudaGraphExecDestroy.argtypes = [ctypes.c_void_p]
+    self.cudart.cudaGraphExecDestroy.restype = ctypes.c_int
+    self.cudart.cudaGraphDestroy.argtypes = [ctypes.c_void_p]
+    self.cudart.cudaGraphDestroy.restype = ctypes.c_int
+    self.drv = _load_library(['libcuda.so.1', 'libcuda.so',
+                              '/usr/lib/libcuda.so*', '/usr/lib/aarch64-linux-gnu/libcuda.so*'])
     self.drv.cuInit.restype = ctypes.c_int
     self.drv.cuCtxCreate_v2.restype = ctypes.c_int
     self.drv.cuCtxPushCurrent_v2.restype = ctypes.c_int
@@ -67,6 +101,15 @@ class TrtRunner:
     if not self.cu_ctx.value:
       raise RuntimeError("cuCtxCreate_v2 returned NULL context")
     cuda_check(self.drv.cuCtxPushCurrent_v2(self.cu_ctx), "cuCtxPushCurrent_v2")
+
+    # 在自建 context 建立之后再反序列化: TRT 8.6 的 cuTENSOR handle 绑定当前 context,
+    # 若先反序列化(此时用 primary context)再切到自建 context, 执行会报
+    # "invalid resource handle"。
+    logger = trt.Logger(trt.Logger.WARNING)
+    runtime = trt.Runtime(logger)
+    with open(plan_path, 'rb') as f:
+      self.engine = runtime.deserialize_cuda_engine(f.read())
+    self.ctx = self.engine.create_execution_context()
 
     # IO layout
     dtype_map = {trt.DataType.FLOAT: np.float32, trt.DataType.HALF: np.float16, trt.DataType.UINT8: np.uint8}
@@ -93,6 +136,31 @@ class TrtRunner:
     self.out_hosts = {n: np.zeros(int(np.prod(self.io[n]['shape'])), dtype=self.io[n]['npdt'])
                       for n in self.output_names}
 
+    # ---- CUDA Graph 路径 ----
+    # N16 引擎 5 个内部辅助流的每层 launch/event 开销占 GPU time 大头(kernel
+    # 纯计算 ~3.15ms, execute 端到端 ~26ms)。整图捕获后每帧只剩 1 次
+    # cudaGraphLaunch。捕获要求绑定地址恒定: n16 输入 shape 全静态、io 设备
+    # 缓冲 __init__ 固定分配、feedback/skip 输入每帧直写同一 device 缓冲。
+    self._stream = ctypes.c_void_p()
+    rc = self.cudart.cudaStreamCreateWithFlags(ctypes.byref(self._stream), 0x01)  # NonBlocking
+    cuda_check(rc, "cudaStreamCreateWithFlags")
+    self._pinned_in: dict[str, dict] = {}
+    self._pinned_out: dict[str, dict] = {}
+    self._graph_exec: int | None = None
+    self._warmup = 0
+    self._graph_failed = False
+    try:
+      # pinned staging: 捕获图内的 cudaMemcpyAsync host 端必须 pinned, 否则
+      # 驱动隐式同步破坏捕获。in 缓冲每帧在捕获外由同步 cudaMemcpy 填充。
+      for n in self.input_names:
+        if n not in self.feedback_pairs:
+          self._pinned_in[n] = self._pinned_buffer(self.io[n]['nbytes'], self.io[n]['npdt'])
+      for n in self.d2h_outputs:
+        self._pinned_out[n] = self._pinned_buffer(self.io[n]['nbytes'], self.io[n]['npdt'])
+    except Exception:
+      self._free_graph_resources()
+      self._graph_failed = True
+
   def _push(self):
     rc = self.drv.cuCtxPushCurrent_v2(self.cu_ctx)
     if rc != 0:
@@ -111,42 +179,149 @@ class TrtRunner:
       raise RuntimeError(f"cudaMalloc rc={rc} size={nbytes}")
     return ptr.value
 
+  def _pinned_buffer(self, nbytes: int, npdt) -> dict:
+    ptr = ctypes.c_void_p()
+    rc = self.cudart.cudaHostAlloc(ctypes.byref(ptr), nbytes, 0)  # cudaHostAllocDefault
+    if rc != 0 or not ptr.value:
+      raise RuntimeError(f"cudaHostAlloc rc={rc} size={nbytes}")
+    ct = {np.float32: ctypes.c_float, np.float16: ctypes.c_uint16, np.uint8: ctypes.c_ubyte}[npdt]
+    buf = (ct * (nbytes // np.dtype(npdt).itemsize)).from_address(ptr.value)
+    host = np.frombuffer(buf, dtype=npdt)
+    host.flags.writeable = True
+    return dict(ptr=ptr.value, host=host)
+
+  def _enqueue_ops(self) -> None:
+    """捕获图内容(须在 cudaStreamBeginCapture 之后调用): feedback D2D +
+    staging H2D + TRT enqueue + 输出 D2H, 全部异步到专用 stream。capture
+    只记录不执行, staging 内容此刻未初始化没有影响。"""
+    for dst, src in self.feedback_pairs.items():
+      rc = self.cudart.cudaMemcpyAsync(ctypes.c_void_p(self.io[dst]['dev']),
+                                       ctypes.c_void_p(self.io[src]['dev']),
+                                       self.io[dst]['nbytes'], 3, self._stream)  # D2D
+      if rc != 0:
+        raise RuntimeError(f"graph D2D {dst}<-{src} rc={rc}")
+    for n in self.input_names:
+      if n in self.feedback_pairs or n in self.skip_h2d:
+        continue
+      rc = self.cudart.cudaMemcpyAsync(ctypes.c_void_p(self.io[n]['dev']),
+                                       ctypes.c_void_p(self._pinned_in[n]['ptr']),
+                                       self.io[n]['nbytes'], 1, self._stream)  # H2D
+      if rc != 0:
+        raise RuntimeError(f"graph H2D {n} rc={rc}")
+    # execute_v2 是同步接口不能被捕获; execute_async_v2(异步) + 固定 bindings
+    # 支持 stream capture(TRT 内部辅助流会经 event 关联进捕获图)。
+    # NOTE: Python API 是 execute_async_v2, 不是 C++ 的 enqueue_v2。
+    if not self.ctx.execute_async_v2(self.bindings, self._stream.value):
+      raise RuntimeError("TRT execute_async_v2 returned False during capture")
+    for n in self.d2h_outputs:
+      rc = self.cudart.cudaMemcpyAsync(ctypes.c_void_p(self._pinned_out[n]['ptr']),
+                                       ctypes.c_void_p(self.io[n]['dev']),
+                                       self.io[n]['nbytes'], 2, self._stream)  # D2H
+      if rc != 0:
+        raise RuntimeError(f"graph D2H {n} rc={rc}")
+
+  def _capture_graph(self) -> None:
+    graph = ctypes.c_void_p()
+    rc = self.cudart.cudaStreamBeginCapture(self._stream, 1)  # ThreadLocal
+    if rc != 0:
+      raise RuntimeError(f"cudaStreamBeginCapture rc={rc}")
+    err = None
+    try:
+      self._enqueue_ops()
+    except Exception as exc:
+      err = exc  # EndCapture 必须执行, 否则流永久停留在 capture 状态
+    rc_end = self.cudart.cudaStreamEndCapture(self._stream, ctypes.byref(graph))
+    if err is not None:
+      raise err
+    if rc_end != 0 or not graph.value:
+      raise RuntimeError(f"cudaStreamEndCapture rc={rc_end} graph=0x{graph.value or 0:x}")
+    gexec = ctypes.c_void_p()
+    # CUDA 11.x 签名: (pGraphExec, graph, pErrorNode, pLogBuffer, bufferSize)
+    rc = self.cudart.cudaGraphInstantiate(ctypes.byref(gexec), graph, None, None, 0)
+    self.cudart.cudaGraphDestroy(graph)
+    if rc != 0 or not gexec.value:
+      raise RuntimeError(f"cudaGraphInstantiate rc={rc}")
+    self._graph_exec = gexec.value
+
+  def _run_eager(self, inputs: dict[str, np.ndarray]) -> np.ndarray:
+    # 状态回loop: 上帧 next_* 输出仍在显存, D2D 直接回填本帧输入缓冲。
+    for dst, src in self.feedback_pairs.items():
+      rc = self.cudart.cudaMemcpy(ctypes.c_void_p(self.io[dst]['dev']),
+                                  ctypes.c_void_p(self.io[src]['dev']),
+                                  self.io[dst]['nbytes'], 3)  # D2D
+      if rc != 0:
+        raise RuntimeError(f"cudaMemcpy D2D {dst}<-{src} rc={rc}")
+    for n in self.input_names:
+      if n in self.feedback_pairs or n in self.skip_h2d:
+        continue
+      arr = inputs[n]
+      if arr.dtype != self.io[n]['npdt']:
+        raise TypeError(f'{n}: want {self.io[n]["npdt"]}, got {arr.dtype}')
+      arr = np.ascontiguousarray(arr).ravel()
+      rc = self.cudart.cudaMemcpy(ctypes.c_void_p(self.io[n]['dev']),
+                                  arr.ctypes.data, arr.nbytes, 1)  # H2D
+      if rc != 0:
+        raise RuntimeError(f"cudaMemcpy H2D {n} rc={rc}")
+    if not self.ctx.execute_v2(self.bindings):
+      raise RuntimeError("TRT execute_v2 returned False")
+    for n in self.output_names:
+      if n not in self.d2h_outputs:
+        continue
+      rc = self.cudart.cudaMemcpy(self.out_hosts[n].ctypes.data,
+                                  ctypes.c_void_p(self.io[n]['dev']),
+                                  self.out_hosts[n].nbytes, 2)  # D2H
+      if rc != 0:
+        raise RuntimeError(f"cudaMemcpy D2H {n} rc={rc}")
+    if len(self.output_names) == 1:
+      return self.out_hosts[self.output_names[0]].copy()
+    # 多输出: 返回宿主缓冲视图。缓冲在下次 run_np 前保持有效, 调用方必须
+    # 在下一帧之前完成解析/回填(modeld 的单线程帧循环保证这一点)。
+    return {n: self.out_hosts[n] for n in self.output_names if n in self.d2h_outputs}
+
+  def _run_graph(self, inputs: dict[str, np.ndarray]) -> np.ndarray:
+    # 1) 帧输入 → pinned staging (同步 memcpy, 在捕获外、graphLaunch 之前)
+    for n in self.input_names:
+      if n in self.feedback_pairs or n in self.skip_h2d:
+        continue
+      arr = inputs[n]
+      if arr.dtype != self.io[n]['npdt']:
+        raise TypeError(f'{n}: want {self.io[n]["npdt"]}, got {arr.dtype}')
+      arr = np.ascontiguousarray(arr).ravel()
+      rc = self.cudart.cudaMemcpy(ctypes.c_void_p(self._pinned_in[n]['ptr']),
+                                  arr.ctypes.data, arr.nbytes, 1)  # H2D
+      if rc != 0:
+        raise RuntimeError(f"pinned H2D {n} rc={rc}")
+    # 2) 整帧推理 = 1 次 graphLaunch(图内依捕获序: D2D/H2D/enqueue/D2H)
+    rc = self.cudart.cudaGraphLaunch(ctypes.c_void_p(self._graph_exec), self._stream)
+    if rc != 0:
+      raise RuntimeError(f"cudaGraphLaunch rc={rc}")
+    rc = self.cudart.cudaStreamSynchronize(self._stream)
+    if rc != 0:
+      raise RuntimeError(f"cudaStreamSynchronize rc={rc}")
+    # 3) 结果 = pinned 缓冲视图(下一帧 launch 前有效, 契约同 eager 多输出路径)
+    outs = {n: self._pinned_out[n]['host'] for n in self.output_names if n in self.d2h_outputs}
+    if len(self.output_names) == 1:
+      return outs[self.output_names[0]].copy()
+    return outs
+
   def run_np(self, inputs: dict[str, np.ndarray]) -> np.ndarray:
     self._push()
     try:
-      # 状态回环: 上帧 next_* 输出仍在显存, D2D 直接回填本帧输入缓冲。
-      for dst, src in self.feedback_pairs.items():
-        rc = self.cudart.cudaMemcpy(ctypes.c_void_p(self.io[dst]['dev']),
-                                    ctypes.c_void_p(self.io[src]['dev']),
-                                    self.io[dst]['nbytes'], 3)  # D2D
-        if rc != 0:
-          raise RuntimeError(f"cudaMemcpy D2D {dst}<-{src} rc={rc}")
-      for n in self.input_names:
-        if n in self.feedback_pairs or n in self.skip_h2d:
-          continue
-        arr = inputs[n]
-        if arr.dtype != self.io[n]['npdt']:
-          raise TypeError(f'{n}: want {self.io[n]["npdt"]}, got {arr.dtype}')
-        arr = np.ascontiguousarray(arr).ravel()
-        rc = self.cudart.cudaMemcpy(ctypes.c_void_p(self.io[n]['dev']),
-                                    arr.ctypes.data, arr.nbytes, 1)  # H2D
-        if rc != 0:
-          raise RuntimeError(f"cudaMemcpy H2D {n} rc={rc}")
-      if not self.ctx.execute_v2(self.bindings):
-        raise RuntimeError("TRT execute_v2 returned False")
-      for n in self.output_names:
-        if n not in self.d2h_outputs:
-          continue
-        rc = self.cudart.cudaMemcpy(self.out_hosts[n].ctypes.data,
-                                    ctypes.c_void_p(self.io[n]['dev']),
-                                    self.out_hosts[n].nbytes, 2)  # D2H
-        if rc != 0:
-          raise RuntimeError(f"cudaMemcpy D2H {n} rc={rc}")
-      if len(self.output_names) == 1:
-        return self.out_hosts[self.output_names[0]].copy()
-      # 多输出: 返回宿主缓冲视图。缓冲在下次 run_np 前保持有效, 调用方必须
-      # 在下一帧之前完成解析/回填(modeld 的单线程帧循环保证这一点)。
-      return {n: self.out_hosts[n] for n in self.output_names if n in self.d2h_outputs}
+      if self._graph_exec is not None:
+        return self._run_graph(inputs)
+      ret = self._run_eager(inputs)
+      # 前 3 帧 eager: TRT 首次 enqueue 有一次性初始化(内部内存池/JIT),
+      # 必须在捕获前完成, 否则捕获图会固化或错过非捕获操作。
+      if not self._graph_failed:
+        self._warmup += 1
+        if self._warmup >= 3:
+          try:
+            self._capture_graph()
+            print('TrtRunner: CUDA Graph captured, per-frame single-launch path active')
+          except Exception as exc:
+            self._graph_failed = True
+            print(f'TrtRunner: CUDA Graph capture failed, staying eager: {exc}')
+      return ret
     finally:
       self._pop()
 
@@ -164,7 +339,25 @@ class TrtRunner:
     finally:
       self._pop()
 
+  def _free_graph_resources(self) -> None:
+    """释放 CUDA Graph 路径资源。__init__ 半初始化失败与 close() 共用。
+    用 getattr 防御: 可能在 stream 已建、pinned 部分分配时被调用。"""
+    ge = getattr(self, '_graph_exec', None)
+    if ge is not None:
+      self.cudart.cudaGraphExecDestroy(ctypes.c_void_p(ge))
+      self._graph_exec = None
+    for d in getattr(self, '_pinned_in', {}).values():
+      self.cudart.cudaFreeHost(ctypes.c_void_p(d['ptr']))
+    for d in getattr(self, '_pinned_out', {}).values():
+      self.cudart.cudaFreeHost(ctypes.c_void_p(d['ptr']))
+    self._pinned_in, self._pinned_out = {}, {}
+    stream = getattr(self, '_stream', None)
+    if stream is not None and stream.value:
+      self.cudart.cudaStreamDestroy(stream)
+      stream.value = None
+
   def close(self):
+    self._free_graph_resources()
     for v in self.io.values():
       self.cudart.cudaFree(v['dev'])
 
@@ -176,8 +369,11 @@ class TrtRunner:
 
 
 if __name__ == '__main__':
+  import sys
   import time
-  r = TrtRunner('/data/openpilot_c3/openpilot/selfdrive/modeld/models/big_driving_supercombo_trt.plan')
+  plan = sys.argv[1] if len(sys.argv) > 1 else \
+    '/data/openpilot_c3/openpilot/selfdrive/modeld/models/big_driving_supercombo_trt.plan'
+  r = TrtRunner(plan)
   inputs = {}
   for n in r.input_names:
     shape = r.io[n]['shape']
@@ -190,4 +386,10 @@ if __name__ == '__main__':
   for _ in range(10):
     out = r.run_np(inputs)
   print(f'10 runs avg {(time.perf_counter()-t0)*100:.1f}ms')
-  print('out shape:', out.shape, 'sample:', out[:6])
+  print('CUDA Graph active:', r._graph_exec is not None)
+  if isinstance(out, dict):
+    for n, v in out.items():
+      print(f'out {n}: shape {v.shape} sample {v.ravel()[:6]}')
+  else:
+    print('out shape:', out.shape, 'sample:', out[:6])
+  r.close()

@@ -23,7 +23,7 @@ let terminalLastScreen = "";
 let terminalPtyBuffer = "";
 let terminalLayoutBound = false;
 let terminalFollowOutput = true;
-let terminalCurrentCwd = "/data/openpilot";
+let terminalCurrentCwd = "/userdata/openpilot";
 let terminalScrollRaf = 0;
 const terminalUsePty = true;
 
@@ -633,7 +633,7 @@ function setTerminalMeta(text) {
 
 function setTerminalSessionMeta(cwd = terminalCurrentCwd) {
   if (!terminalSessionMetaEl) return;
-  terminalSessionMetaEl.textContent = String(cwd || "/data/openpilot");
+  terminalSessionMetaEl.textContent = String(cwd || "/userdata/openpilot");
 }
 
 function setTerminalSessionInfo(session = terminalSessionName) {
@@ -1184,7 +1184,7 @@ function initTerminalPage() {
   enterTerminalKeyboardMode();
   terminalPageActive = true;
   terminalFollowOutput = true;
-  terminalCurrentCwd = "/data/openpilot";
+  terminalCurrentCwd = "/userdata/openpilot";
   initTerminalBindings();
   activateTerminalXterm();
   setTerminalSessionMeta();

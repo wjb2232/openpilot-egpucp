@@ -4,7 +4,7 @@
 #
 # 栈由 /etc/systemd/system/carrot-supervisor.service 常驻守护:
 # - 开机自动拉起; manager 崩溃 2s 内自动重拉 (Restart=always)
-# - /data/carrot_supervisor.sh 用 flock 幂等, 多来源拉起只有一份干活
+# - /userdata/carrot_supervisor.sh 用 flock 幂等, 多来源拉起只有一份干活
 # - 日志随时可看: journalctl -u carrot-supervisor -f
 #
 # 清理名单与 launch_chffrplus.sh 里的 cleanup_previous_instance 保持一致:

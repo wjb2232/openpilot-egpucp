@@ -1,7 +1,7 @@
 """Multiple big-model coexistence: index, selection and resolution.
 
 Several big models can live side by side under the model cache dir
-(/data/media/0/carrot/models/). This module keeps the small index that maps each
+(/userdata/media/0/carrot/models/). This module keeps the small index that maps each
 downloaded ONNX to its full manifest, remembers which one the user picked in the
 web UI, and resolves that pick into a BigModelManifest for the downloader.
 
