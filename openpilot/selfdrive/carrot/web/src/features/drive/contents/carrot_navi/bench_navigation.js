@@ -1,3 +1,11 @@
+const ROUTE_PREFS = {less_toll: 14, avoid_highway: 13};
+
+function routeInfo(route, pref, first) {
+  const label = first && pref === "less_toll" && route.tolls != null ? "最低收费" : route.label;
+  const toll = route.tolls == null ? "" : ` · 过路费 ¥${route.tolls}`;
+  return `${label} · ${(route.distance / 1000).toFixed(1)} 公里 · ${Math.ceil(route.duration / 60)} 分钟${toll}`;
+}
+
 export function createBenchNavigation(panel, end, endError, target, getFix, setRoute) {
   if (!panel) return null;
   const form = panel.querySelector("form");
@@ -6,9 +14,11 @@ export function createBenchNavigation(panel, end, endError, target, getFix, setR
   const results = panel.querySelector("[data-bench-nav-results]");
   const clear = panel.querySelector("[data-bench-nav-clear]");
   const submit = form.querySelector("button");
+  const preference = panel.querySelector("[data-bench-nav-pref]");
   let transaction = 0;
   let active = false;
   let selection = null;
+  let planningPlace = null;
   let destination = null;
   let checkedDestination = false;
   let nextPoll = 0;
@@ -53,15 +63,21 @@ export function createBenchNavigation(panel, end, endError, target, getFix, setR
     return ++transaction;
   }
 
-  function routeCandidates(place, fix) {
+  function routeCandidates(place, fix, pref) {
     const query = new URLSearchParams({
       origin: `${fix.position[1]},${fix.position[0]}`,
       destination: `${place.latitude},${place.longitude}`,
     });
+    if (pref) query.set("pref", pref);
     return api(`candidates?${query}`);
   }
 
   async function plan(place) {
+    planningPlace = place;
+    if (selection) setRoute(null);
+    selection = null;
+    clear.hidden = false;
+    const pref = preference.value;
     const current = inProgress("正在规划驾车路线…");
     const fix = getFix();
     if (!fix) {
@@ -70,12 +86,14 @@ export function createBenchNavigation(panel, end, endError, target, getFix, setR
       return;
     }
     try {
-      const data = await routeCandidates(place, fix);
+      const data = await routeCandidates(place, fix, pref);
       if (current !== transaction) return;
       status.textContent = place.place_name;
-      for (const route of data.candidates || []) {
-        if (!(route.points?.length >= 2)) continue;
-        const info = `${route.label} · ${(route.distance / 1000).toFixed(1)} 公里 · ${Math.ceil(route.duration / 60)} 分钟`;
+      const routes = (data.candidates || []).filter((route) => route.points?.length >= 2
+        && (!pref || route.strategy === ROUTE_PREFS[pref]));
+      if (pref === "less_toll") routes.sort((a, b) => (a.tolls ?? Infinity) - (b.tolls ?? Infinity));
+      for (const [index, route] of routes.entries()) {
+        const info = routeInfo(route, pref, index === 0);
         button(info, () => {
           if (active || clear.disabled) return;
           selection = route;
@@ -89,7 +107,7 @@ export function createBenchNavigation(panel, end, endError, target, getFix, setR
           button("开始导航", async (event) => {
             const control = event.currentTarget;
             control.disabled = true;
-            input.disabled = submit.disabled = clear.disabled = true;
+            input.disabled = submit.disabled = clear.disabled = preference.disabled = true;
             let delivered = false;
             try {
               await api("destination", {
@@ -99,7 +117,7 @@ export function createBenchNavigation(panel, end, endError, target, getFix, setR
               delivered = true;
               selection = route;
               results.replaceChildren();
-              activate(place);
+              activate({...place, strategy: route.strategy, route_index: route.route_index});
               end.focus({preventScroll: true});
               setRoute(route.points, true, place);
               status.textContent = "已显示所选路线 · 实时引导待接入";
@@ -108,7 +126,7 @@ export function createBenchNavigation(panel, end, endError, target, getFix, setR
             } finally {
               control.disabled = false;
               clear.disabled = false;
-              if (!delivered) input.disabled = submit.disabled = false;
+              if (!delivered) input.disabled = submit.disabled = preference.disabled = false;
             }
           });
           results.lastElementChild.dataset.startNav = "";
@@ -124,6 +142,10 @@ export function createBenchNavigation(panel, end, endError, target, getFix, setR
     event.preventDefault();
     const query = input.value.trim();
     if (query.length < 2) return;
+    planningPlace = null;
+    if (selection) setRoute(null);
+    selection = destination = null;
+    clear.hidden = true;
     const current = inProgress("正在搜索…");
     try {
       const data = await api(`search?${new URLSearchParams({q: query})}`);
@@ -134,6 +156,9 @@ export function createBenchNavigation(panel, end, endError, target, getFix, setR
       if (current === transaction) status.textContent = error.message;
     }
   });
+  preference.addEventListener("change", () => {
+    if (planningPlace && !active && !clear.disabled) plan(planningPlace);
+  });
 
   async function resetRoute(control) {
     control.disabled = true;
@@ -143,8 +168,9 @@ export function createBenchNavigation(panel, end, endError, target, getFix, setR
       if (active) await api("destination", {method: "DELETE"});
       ++transaction;
       active = false;
-      input.disabled = submit.disabled = false;
+      input.disabled = submit.disabled = preference.disabled = false;
       selection = null;
+      planningPlace = null;
       destination = null;
       liveRouteReceived = false;
       nextRestore = 0;
@@ -181,7 +207,7 @@ export function createBenchNavigation(panel, end, endError, target, getFix, setR
           checkedDestination = true;
           if (!destination && data.destination && transaction === initial) {
             activate(data.destination);
-            input.disabled = submit.disabled = true;
+            input.disabled = submit.disabled = preference.disabled = true;
             status.textContent = "正在恢复所选路线…";
           }
         } catch (_) {}
@@ -209,7 +235,8 @@ export function createBenchNavigation(panel, end, endError, target, getFix, setR
       }
       nextRestore = now + 30_000;
       try {
-        const data = await routeCandidates(place, fix);
+        const pref = Object.keys(ROUTE_PREFS).find((key) => ROUTE_PREFS[key] === place.strategy);
+        const data = await routeCandidates(place, fix, pref);
         if (!stillActive()) return;
         selection = data.candidates?.find((route) => route.points?.length >= 2
           && route.strategy === place.strategy && route.route_index === place.route_index);

@@ -251,6 +251,7 @@ html.is-drive-workspace-compact-primary:not([data-carrot-mini-hud="1"]) body[dat
 .carrot-navi-pane__destinations, .carrot-navi-pane__end-nav { top: 11px; max-width: calc(100% - 20px); }
 .carrot-navi-pane__destinations summary, .carrot-navi-pane__search, .carrot-navi-pane__zoom button,
 .carrot-navi-pane__zoom select, .carrot-navi-pane__search button, .carrot-navi-pane__search input,
+.carrot-navi-pane__search select,
 .carrot-navi-pane__end-nav, .carrot-navi-pane__end-error {
   border: 1px solid #6b8392;
   border-radius: 7px;
@@ -273,6 +274,7 @@ html.is-drive-workspace-compact-primary:not([data-carrot-mini-hud="1"]) body[dat
 }
 .carrot-navi-pane__search form { display: flex; gap: 5px; }
 .carrot-navi-pane__search input { flex: 1; min-width: 0; }
+.carrot-navi-pane__route-pref { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
 .carrot-navi-pane__search [data-bench-nav-results] { display: grid; gap: 5px; margin-bottom: 5px; }
 .carrot-navi-pane__search [data-bench-nav-results] button { text-align: left; }
 

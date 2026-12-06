@@ -1,9 +1,9 @@
 import {unprojectOemPoint, wgs84ToGcj02} from "./navigation_coordinates.js";
 
-const BASEMAPS = {
-  road: "https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
-  satellite: "https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}",
-};
+const ROAD_TILES = "https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}";
+const SATELLITE_TILES = "https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}";
+const ROADNET_TILES = "https://webst01.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}";
+const BASEMAPS = {road: [ROAD_TILES], satellite: [SATELLITE_TILES], hybrid: [SATELLITE_TILES, ROADNET_TILES]};
 const BASEMAP_KEY = "carrot.navigation.basemap";
 const FOLLOW_ZOOM = 20;
 
@@ -26,7 +26,8 @@ export function createNavigationMap(surface, target) {
   const layerSelect = surface.querySelector("[data-map-layer]");
   const tileStatus = surface.querySelector("[data-map-tile-status]");
   const L = target.L;
-  let map, lines, vehicle, tiles, local, selection = "road";
+  let map, lines, vehicle, local, selection = "road";
+  let tiles = [];
   let lastGeometry, lastPosition, routePoints, destination;
   let navigating = false, view = "fit", applyingView = false;
   if (!element) return null;
@@ -42,28 +43,38 @@ export function createNavigationMap(surface, target) {
 
   function setBasemap() {
     if (!map || local) return;
-    tiles?.remove();
+    for (const {layer} of tiles) layer.remove();
     tileStatus.hidden = true;
-    const layer = L.tileLayer(BASEMAPS[selection], {
-      attribution: '© <a href="https://www.amap.com/" target="_blank" rel="noopener">高德地图</a>',
-      maxNativeZoom: 18,
-      maxZoom: 21,
+    const layers = BASEMAPS[selection].map((url, index) => {
+      const layer = L.tileLayer(url, {
+        attribution: index === 0 ? '© <a href="https://www.amap.com/" target="_blank" rel="noopener">高德地图</a>' : undefined,
+        maxNativeZoom: 18,
+        maxZoom: 21,
+        zIndex: index + 1,
+      });
+      return {layer, unavailable: false};
     });
-    tiles = layer;
-    layer.on("tileload", () => {
-      if (tiles === layer) tileStatus.hidden = true;
-    });
-    layer.on("load", () => {
-      if (tiles !== layer) return;
-      const images = layer.getContainer().querySelectorAll("img");
-      tileStatus.hidden = !images.length || Array.from(images).some((image) => image.naturalWidth > 0);
-    });
-    layer.addTo(map);
+    tiles = layers;
+    for (const entry of layers) {
+      function updateTileStatus(unavailable) {
+        if (tiles !== layers) return;
+        entry.unavailable = unavailable;
+        const [base, roadnet] = layers;
+        tileStatus.hidden = !base.unavailable && !roadnet?.unavailable;
+        tileStatus.textContent = base.unavailable ? "在线底图暂不可用" : "在线路网暂不可用";
+      }
+      entry.layer.on("tileload", () => updateTileStatus(false));
+      entry.layer.on("load", () => {
+        const images = entry.layer.getContainer()?.querySelectorAll("img");
+        updateTileStatus(Boolean(images?.length && !Array.from(images).some((image) => image.naturalWidth > 0)));
+      });
+      entry.layer.addTo(map);
+    }
   }
 
   function open(useLocal) {
     map?.remove();
-    tiles = null;
+    tiles = [];
     local = useLocal;
     lastGeometry = lastPosition = null;
     map = L.map(element, {

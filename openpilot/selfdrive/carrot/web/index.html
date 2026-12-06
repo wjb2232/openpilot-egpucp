@@ -769,6 +769,7 @@
               <select data-map-layer aria-label="地图底图" hidden>
                 <option value="road">道路图</option>
                 <option value="satellite">卫星图</option>
+                <option value="hybrid">路网／卫星混合</option>
               </select>
             </div>
             <span class="carrot-navi-pane__tile-status" data-map-tile-status role="status" hidden>在线底图暂不可用</span>
@@ -780,6 +781,14 @@
                 <input type="search" aria-label="目的地" placeholder="地点或地址" minlength="2" maxlength="200" required>
                 <button type="submit">搜索</button>
               </form>
+              <label class="carrot-navi-pane__route-pref">
+                路线偏好
+                <select data-bench-nav-pref>
+                  <option value="">推荐</option>
+                  <option value="less_toll">最少收费</option>
+                  <option value="avoid_highway">不走高速</option>
+                </select>
+              </label>
               <p data-bench-nav-status role="status"></p>
               <div data-bench-nav-results></div>
               <button type="button" data-bench-nav-clear hidden>返回原车地图</button>
