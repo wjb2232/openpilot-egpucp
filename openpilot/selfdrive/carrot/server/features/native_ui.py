@@ -74,9 +74,11 @@ def _capture_track(window, display):
         if self.readyState != "live":
           raise EOFError
         if self.capture is None:
+          # x11grab captures on demand. Keep the frame read during probing so
+          # playback can start without waiting for another capture interval.
           self.capture = av.open(display, format="x11grab", timeout=(2, 2),
                                  options={"window_id": window, "framerate": "30", "probesize": "32",
-                                          "analyzeduration": "1", "fflags": "nobuffer"})
+                                          "analyzeduration": "1"})
           self.frames = self.capture.decode(video=0)
         frame = next(self.frames, None)
         if frame is None:

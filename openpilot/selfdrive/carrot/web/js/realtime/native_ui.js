@@ -14,8 +14,10 @@
   panel.prepend(canvas);
 
   const preference = "carrot.drive.pictureSource";
+  const nativeSources = ["native", "native-jpeg"];
   try {
-    if (localStorage.getItem(preference) === "native") select.value = "native";
+    const savedSource = localStorage.getItem(preference);
+    if (nativeSources.includes(savedSource)) select.value = savedSource;
   } catch {}
 
   let session = null;
@@ -23,7 +25,8 @@
   let suspended = false;
   let needsRetry = false;
   let reconnectTimer = null;
-  const isSelected = () => select.value === "native" && !window.CarrotVisionReplay?.isActive?.();
+  const wantsJpeg = () => select.value === "native-jpeg";
+  const isSelected = () => nativeSources.includes(select.value) && !window.CarrotVisionReplay?.isActive?.();
 
   function disconnect() {
     clearTimeout(reconnectTimer);
@@ -50,16 +53,15 @@
     retry.hidden = false;
   }
 
-  function fallback() {
+  function reconnect(jpeg, delay = 300, retryBusy = true) {
     disconnect();
-    status.textContent = "正在通过网页连接原生 UI…";
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
-      void connect(true);
-    }, 300);
+      void connect(jpeg, retryBusy);
+    }, delay);
   }
 
-  async function connect(jpeg = preferJpeg) {
+  async function connect(jpeg = wantsJpeg() || preferJpeg, retryBusy = true) {
     status.textContent = jpeg ? "正在通过网页连接原生 UI…" : "正在连接 openpilot 原生 UI…";
     retry.hidden = true;
     const abort = new AbortController();
@@ -68,7 +70,10 @@
     const failed = (message) => {
       if (session !== current) return;
       if (jpeg) fail(message);
-      else fallback();
+      else {
+        status.textContent = "正在通过网页连接原生 UI…";
+        reconnect(true);
+      }
     };
     function armTimeout(delay) {
       clearTimeout(current.timer);
@@ -139,7 +144,7 @@
                   canvas.hidden = false;
                   status.textContent = "";
                   // Recheck WebRTC on page reload in case the network path changed.
-                  preferJpeg = true;
+                  if (!wantsJpeg()) preferJpeg = true;
                 }
                 socket.send("frame");
                 armTimeout(9000);
@@ -152,6 +157,11 @@
           }
           const reply = JSON.parse(data);
           if (reply.error) {
+            // A reload may reach the server while the previous capture is closing.
+            if (reply.error === "busy" && retryBusy) {
+              reconnect(jpeg, 300, false);
+              return;
+            }
             fail(reply.error === "busy" ? "原生 UI 正在其他会话中使用" : "原生 UI 暂不可用");
             return;
           }
@@ -224,6 +234,14 @@
 
   select.addEventListener("change", () => {
     try { localStorage.setItem(preference, select.value); } catch {}
+    if (isSelected()) {
+      needsRetry = false;
+      preferJpeg = false;
+      if (session || reconnectTimer !== null) {
+        status.textContent = "正在切换原生 UI 画面…";
+        reconnect(wantsJpeg(), 50);
+      }
+    }
     window.syncCarrotRealtimeLifecycle(true);
   });
   retry.addEventListener("click", () => {
