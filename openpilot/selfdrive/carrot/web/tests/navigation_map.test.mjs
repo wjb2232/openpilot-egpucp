@@ -11,7 +11,7 @@ async function page(responses, language = "en") {
   let blobs = 0;
   const element = (id) => {
     if (!elements.has(id)) elements.set(id, {
-      hidden: false, textContent: "", addEventListener() {},
+      hidden: false, textContent: "", dataset: {}, addEventListener() {},
       removeAttribute(name) { delete this[name]; },
     });
     return elements.get(id);
