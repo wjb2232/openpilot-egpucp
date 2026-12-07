@@ -2914,6 +2914,7 @@ window.HomeDrive = (() => {
     if (!(target instanceof Element)) return false;
     if (target.closest("button, a, input, textarea, select, label")) return true;
     if (target.closest(".carrot-stage__controls")) return true;
+    if (target.closest(".carrot-native-ui")) return true;
     if (target.closest(".vision-start-overlay")) return true;
     if (target.closest(".c-state-surface")) return true;
     return false;

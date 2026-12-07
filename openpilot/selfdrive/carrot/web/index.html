@@ -140,6 +140,7 @@
   <link rel="stylesheet" href="/css/generated/settings.css" />
   <link rel="stylesheet" href="/css/generated/tools.css" />
   <link rel="stylesheet" href="/css/pages/drive.css?v=camera-overlay-sync" />
+  <link rel="stylesheet" href="/css/components/native_ui.css" />
   <link rel="stylesheet" href="/css/vendor/leaflet/leaflet.css" />
   <link rel="stylesheet" href="/css/pages/carrot_navi.css" />
   <link rel="stylesheet" href="/css/components/mini_hud.css" />
@@ -520,6 +521,19 @@
 
       <div id="carrotDriveWorkspace" class="drive-workspace">
         <div id="carrotStage" class="carrot-stage" data-drive-workspace-slot="primary" data-camera="road">
+        <select id="carrotPictureSource" class="carrot-picture-source smallBtn" aria-label="画面来源">
+          <option value="camera">摄像头</option>
+          <option value="native">openpilot 原生 UI</option>
+        </select>
+        <div id="carrotNativeUI" class="carrot-native-ui" hidden>
+          <video id="carrotNativeVideo" autoplay playsinline muted disablepictureinpicture aria-label="openpilot 原生 UI"></video>
+          <button id="carrotNativeFullscreen" class="carrot-native-ui__fullscreen smallBtn" type="button"
+            aria-pressed="false">全屏</button>
+          <div class="carrot-native-ui__message">
+            <span id="carrotNativeStatus" role="status"></span>
+            <button id="carrotNativeRetry" class="smallBtn" type="button" hidden>重试</button>
+          </div>
+        </div>
         <canvas id="carrotAmbientCanvas" class="carrot-stage__ambient" aria-hidden="true"></canvas>
         <div id="carrotReplayViewport" class="carrot-stage__replayViewport" aria-hidden="true"></div>
         <video id="carrotRoadVideo" class="carrot-stage__video" autoplay playsinline muted disablepictureinpicture></video>
@@ -1060,6 +1074,7 @@
   <script src="/js/realtime/vision_webgl2.js"></script>
   <script src="/js/realtime/drive_content_intro.js"></script>
   <script src="/js/realtime/home_drive.js?v=camera-overlay-sync"></script>
+  <script src="/js/realtime/native_ui.js"></script>
   <!-- 인트로 무대. 최초 1회만 쓰이며, 서버가 shouldShow 로 판단한다. -->
   <div class="intro" id="introDeck" hidden></div>
   <div class="intro-curtain" id="introCurtain"></div>

@@ -259,6 +259,7 @@ function getCarrotVisionRuntimeWaitStatus(reason = getCarrotVisionRealtimeBlockR
 
 function shouldRunCarrotVisionRealtime() {
   return isCarrotPageVisible()
+    && !window.CarrotNativeUI?.isSelected()
     && isCarrotVisionContentRuntimeWanted()
     && isCarrotVisionActive()
     && isCarrotVisionRealtimeSourceReady();
@@ -1165,7 +1166,7 @@ function syncCarrotVisionLifecycleInputs(options = {}) {
   const policy = window.DriveVisionSessionPolicy;
   const blockReason = getCarrotVisionRealtimeBlockReason();
   const sourceAvailable = !blockReason;
-  const requested = Boolean(isCarrotVisionActive() && isCarrotVisionContentRuntimeWanted());
+  const requested = Boolean(isCarrotVisionActive() && isCarrotVisionContentRuntimeWanted() && !window.CarrotNativeUI?.isSelected());
   const page = options.skipPage ? controller.snapshot().page : getCarrotVisionLifecyclePageState();
   const networkEnabled = requested && sourceAvailable && page === policy.page.VISIBLE;
   const networkRecovery = getCarrotVisionNetworkRecoveryController();
@@ -1242,6 +1243,7 @@ function syncCarrotRealtimeLifecycle(forceFetch = false, options = {}) {
     skipPage: Boolean(options.skipVisionPage),
     reason: forceFetch ? "vision lifecycle refresh" : "vision lifecycle sync",
   });
+  window.CarrotNativeUI?.sync();
   const visionLifecycleChanged = previousVisionActive !== _carrotVisionRealtimeActive
     || previousBlockReason !== _carrotVisionRealtimeBlockReason;
 

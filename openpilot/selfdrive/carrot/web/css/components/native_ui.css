@@ -1,0 +1,56 @@
+.carrot-picture-source {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: calc(var(--drive-layer-controls) + 2);
+  max-width: calc(100% - 20px);
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid #67717a;
+  border-radius: 8px;
+  background: #182029;
+  color: #fff;
+  color-scheme: dark;
+}
+
+.carrot-stage.is-native-ui > :not(.carrot-native-ui, .carrot-picture-source) {
+  visibility: hidden;
+}
+
+.carrot-native-ui:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--drive-layer-controls) + 1);
+  display: grid;
+  place-items: center;
+  background: #080b0e;
+}
+
+.carrot-native-ui :is(video, canvas) {
+  position: absolute;
+  inset: 52px 0 0;
+  width: 100%;
+  height: calc(100% - 52px);
+  object-fit: contain;
+  touch-action: manipulation;
+}
+
+.carrot-native-ui [data-interactive] {
+  cursor: pointer;
+}
+
+.carrot-native-ui__fullscreen {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  min-height: 36px;
+}
+
+.carrot-native-ui__message {
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+}
