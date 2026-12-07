@@ -448,6 +448,7 @@ function op_download_990cp() (
     download_990cp_file "$digest" "$url" "$name"
     mv -f -- "$tmp/$name" "$target"
   done < "$tmp/$tag.txt"
+  mv -f -- "$tmp/$tag.txt" "$dest/$tag.txt"
   printf 'Verified BYD 990CP dependencies: %s\n' "$dest"
 )
 
