@@ -1,0 +1,7 @@
+[Unit]
+Description=Stop only the saved BYD and Momenta bench services
+
+[Service]
+Type=oneshot
+ExecStart=/etc/systemd/system/byd-bench-stop.sh
+TimeoutStartSec=150

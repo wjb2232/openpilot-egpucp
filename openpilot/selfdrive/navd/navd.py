@@ -20,6 +20,7 @@ from openpilot.selfdrive.navd.helpers import (Coordinate, coordinate_from_param,
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import ParkedPosition, latest_gps_source
 from openpilot.selfdrive.navd import carrot_route  # carrot: AMap route provider hook
+from openpilot.selfdrive.navd.byd_guidance import read_guidance
 
 
 REROUTE_DISTANCE = 25
@@ -129,6 +130,15 @@ class RouteEngine:
       self.was_external = False
       self.clear_route()
       self.reset_recompute_limits()
+    destination, _ = self.destination_from_params()
+    guidance = read_guidance() if destination is None else None
+    if guidance is not None:
+      self.clear_route()
+      self.reset_recompute_limits()
+      message = messaging.new_message('navInstruction', valid=True)
+      message.navInstruction = guidance
+      self.pm.send('navInstruction', message)
+      return
     if not self.gps_ok:
       msg = messaging.new_message('navInstruction', valid=False)
       self.pm.send('navInstruction', msg)

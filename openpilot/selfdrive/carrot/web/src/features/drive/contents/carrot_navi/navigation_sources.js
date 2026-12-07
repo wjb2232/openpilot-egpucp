@@ -1,6 +1,6 @@
 import {createBenchNavigation} from "./bench_navigation.js";
 import {createNavigationMap} from "./navigation_map.js";
-import {projectOemPoint, wgs84ToGcj02} from "./navigation_coordinates.js";
+import {wgs84ToGcj02} from "./navigation_coordinates.js";
 
 const SOURCE_KEY = "carrot.navigation.source";
 const SOURCES = ["auto", "byd", "phone"];
@@ -150,11 +150,9 @@ export function createNavigationSources(pane, target) {
         : source === "bench-route" ? {roads: cache?.roads, lanes: byd?.lanes, oemLanes: cachedLanes?.lanes, routes: [route], origin, destination} : null;
     }
     let position = geometry?.position;
-    if (source === "bench-route" || source === "byd-map" || source === "auto-wait" || source === "byd-wait") {
+    if (source === "bench-route" || source === "byd-map" || source === "byd-road-map"
+        || source === "auto-wait" || source === "byd-wait") {
       position = fix?.position || position;
-    } else if (source === "byd-road-map" && origin && fix
-        && Math.hypot(...projectOemPoint(fix.position, origin)) < 3000) {
-      position = fix.position;
     }
     showsSurface = Boolean(input.visible && (geometry || source === "byd-wait" || source === "auto-wait"));
     surface.hidden = !showsSurface;

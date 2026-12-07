@@ -1,5 +1,6 @@
 """Publish the BYD GnssAccess DDS navigation fix on the bench cereal bus."""
 import datetime as dt
+import json
 import math
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import time
 from openpilot.cereal import messaging
 
 SERVICE = "gpsLocation"
+PPS_STATUS = Path("/run/byd-pps-sync/status.json")
 FIX_QUALITIES = {1, 2, 4, 5}  # Single, code differential, RTK fixed, RTK float.
 
 
@@ -57,6 +59,21 @@ def build_message(fields, now_ms):
   return msg, epoch_ms
 
 
+
+def reference_time_ms():
+  now_mono = time.monotonic_ns()
+  try:
+    status = json.loads(PPS_STATUS.read_text())
+    pulse = status["pulseMonotonicNs"]
+    updated = status["updatedMonotonicNs"]
+    utc = status["pulseUtcNs"]
+    if (status["locked"] is True and 0 <= now_mono - updated <= 1_000_000_000
+        and 0 <= now_mono - pulse <= 1_500_000_000 and utc > 0 and utc % 1_000_000_000 == 0):
+      return (utc + now_mono - pulse) // 1_000_000, "pps"
+  except (OSError, ValueError, KeyError, TypeError):
+    pass
+  return time.time_ns() // 1_000_000, "realtime"
+
 def main():
   publisher = messaging.PubMaster([SERVICE])
   helper = Path(__file__).with_name("byd_gnss_dds")
@@ -64,13 +81,17 @@ def main():
   last_second = None
   last_fix_second = None
   last_state = None
+  last_reference = None
   with subprocess.Popen([helper], env=env, stdout=subprocess.PIPE, text=True,
                         encoding="utf-8", errors="replace") as reader:
     for line in reader.stdout:
       fields = line.split()
       if len(fields) != 24 or fields[0] != "BYD_GNSS":
         continue
-      now_ms = time.time_ns() // 1_000_000
+      now_ms, reference = reference_time_ms()
+      if reference != last_reference:
+        print(f"GNSS time reference={reference}", flush=True)
+        last_reference = reference
       try:
         msg, epoch_ms = build_message(fields[1:], now_ms)
       except (ValueError, OverflowError):

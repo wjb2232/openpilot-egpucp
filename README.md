@@ -11,6 +11,14 @@
 - 在 Linux 工作站运行 `python3 scripts/usbgpu/driveos-990cp/import-runtime.py ./990cp-input ./990cp-runtime`。输出目录必须尚不存在，且其父目录已存在。导入只从白名单复制文件，写入前及复制后均核对 SHA256；不安装、不执行运行件、不挂载、不启动服务。暂存目录仅供授权人员使用，不要上传或分发。在提供另行确认可公开分发的运行资产时，可用 `--public-root` 指定同样结构的第二个输入目录；不要把 Python 下载目录当作运行资产来源。
 - 由台架维护人员按清单中的绝对路径安装已暂存文件，并按目标服务账号配置属主与权限。不要复制密钥、源机私有参数、日志或车辆记录；应新建可写的参数与日志目录。随后以 `nvidia` 运行 `bash /userdata/openpilot/scripts/usbgpu/driveos-990cp/check-runtime.sh`。预检通过不代表可直接启动；仍需在目标台架验证冷启动、相机画面、IMU、GNSS 和模型推理。
 
+### 当前台架功能与附属服务
+
+源码已包含原生 UI 低延迟串流、原厂导航引导接收、离线 OSM 路网、PPS 监测及 IMU/GNSS 时间同步。网页 bundle 随分支提供，无需在台架运行 Node.js 构建。
+
+服务模板位于 `scripts/usbgpu/driveos-990cp/etc/systemd/system/`，附属 Python 和 Shell 脚本位于同目录下的 `userdata/`。保持相对路径部署至目标台架的 `/etc/systemd/system/` 和 `/userdata/`，并建立地图实时状态挂载目录 `/userdata/openpilot/openpilot/selfdrive/carrot/web/bench-nav-live`。PPS 服务使用 `/dev/GNSS_PPS` 和 `/dev/ptp0`，原厂导航接收服务依赖目标固件的 MFR Python 接口。服务装入后运行 `systemctl daemon-reload`，在离车台架核对依赖并按实际硬件选择启用 `byd-pps-monitor.service`、`openpilot-byd-gnssd.service`、`openpilot-byd-guidance.service`、`carrot-byd-nav-live.service` 和 `carrot-byd-road-refresh.timer`。GNSS 与导航接收服务通过各自的 `[Install]` 配置随 openpilot 启动。
+
+离线路网位于 `openpilot/selfdrive/carrot/web/offline/roadnet/`，覆盖榆林至十堰多个走廊及沿途城镇。第三方台架需要按上文补齐目标固件和九项运行资产。独立台架完整冷启动与实车验收仍待测试。
+
 [한국어](#한국어) · [English](#english) · [简体中文](#简体中文)
 
 [사용 설명서](https://g4iwnl.gitbook.io/carrotpilot) · [CarrotPilot Wiki](https://github.com/ajouatom/openpilot/wiki)

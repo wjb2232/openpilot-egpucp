@@ -1,4 +1,5 @@
 import {unprojectOemPoint, wgs84ToGcj02} from "./navigation_coordinates.js";
+import {cachedTileLayer, createOfflineRoadTiles, OFFLINE_ROAD_ATTRIBUTION} from "./offline_road_tiles.js";
 
 const ROAD_TILES = "https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}";
 const SATELLITE_TILES = "https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}";
@@ -32,6 +33,7 @@ export function createNavigationMap(surface, target) {
   let navigating = false, view = "fit", applyingView = false;
   if (!element) return null;
   if (!L) return {show() { element.hidden = true; }};
+  const roadCache = createOfflineRoadTiles(target);
   const fitButton = controls.querySelector('[data-map-zoom="fit"]');
   const overviewButton = controls.querySelector('[data-map-zoom="overview"]');
   const locateButton = controls.querySelector('[data-map-zoom="locate"]');
@@ -46,28 +48,37 @@ export function createNavigationMap(surface, target) {
     for (const {layer} of tiles) layer.remove();
     tileStatus.hidden = true;
     const layers = BASEMAPS[selection].map((url, index) => {
-      const layer = L.tileLayer(url, {
-        attribution: index === 0 ? '© <a href="https://www.amap.com/" target="_blank" rel="noopener">高德地图</a>' : undefined,
+      const onlineAttribution = '© <a href="https://www.amap.com/" target="_blank" rel="noopener">高德地图</a>';
+      const options = {
+        attribution: index === 0 ? onlineAttribution : undefined,
         maxNativeZoom: 18,
         maxZoom: 21,
         zIndex: index + 1,
-      });
-      return {layer, unavailable: false};
+      };
+      const mode = index ? "overlay" : selection === "satellite" ? "imagery" : selection;
+      const layer = mode === "hybrid" ? L.tileLayer(url, options)
+        : cachedTileLayer(L, target, roadCache, url, {...options, attribution: OFFLINE_ROAD_ATTRIBUTION
+          + (index === 0 ? " · " + onlineAttribution : "")}, mode);
+      return {layer, mode, offline: false, unavailable: false};
     });
     tiles = layers;
     for (const entry of layers) {
-      function updateTileStatus(unavailable) {
+      function updateTileStatus() {
         if (tiles !== layers) return;
-        entry.unavailable = unavailable;
+        const container = entry.layer.getContainer();
+        const entries = Array.from(container?.querySelectorAll("[data-map-source]") ?? []);
+        const images = Array.from(container?.querySelectorAll("img") ?? []);
+        entry.offline = entries.some((tile) => tile.dataset.mapSource === "offline");
+        entry.unavailable = entry.mode === "hybrid"
+          ? images.length > 0 && images.every((image) => !image.naturalWidth)
+          : entries.some((tile) => tile.dataset.mapSource === "missing");
         const [base, roadnet] = layers;
-        tileStatus.hidden = !base.unavailable && !roadnet?.unavailable;
-        tileStatus.textContent = base.unavailable ? "在线底图暂不可用" : "在线路网暂不可用";
+        tileStatus.hidden = !base.offline && !roadnet?.offline && !base.unavailable && !roadnet?.unavailable;
+        tileStatus.textContent = base.unavailable
+          ? (base.offline || roadnet?.offline ? "离线路网 · 部分在线底图不可用" : "在线底图暂不可用")
+          : roadnet?.unavailable ? "部分路网暂不可用" : "正在使用离线路网";
       }
-      entry.layer.on("tileload", () => updateTileStatus(false));
-      entry.layer.on("load", () => {
-        const images = entry.layer.getContainer()?.querySelectorAll("img");
-        updateTileStatus(Boolean(images?.length && !Array.from(images).some((image) => image.naturalWidth > 0)));
-      });
+      entry.layer.on("load", updateTileStatus);
       entry.layer.addTo(map);
     }
   }
@@ -157,6 +168,12 @@ export function createNavigationMap(surface, target) {
     direction.hidden = endOnScreen.y >= 44;
   }
 
+  function followPosition() {
+    if (map.hasLayer(vehicle)) {
+      map.setView(vehicle.getLatLng(), map.getZoom() ?? 16, {animate: false});
+    }
+  }
+
   function overview() {
     const end = destination.getLatLng();
     const start = map.hasLayer(vehicle) ? vehicle.getLatLng() : routePoints[0];
@@ -184,6 +201,7 @@ export function createNavigationMap(surface, target) {
     updateView(() => {
       map.invalidateSize();
       if (view === "follow") follow();
+      if (view === "position") followPosition();
       if (view === "overview") overview();
     });
   }).observe(element);
@@ -196,8 +214,8 @@ export function createNavigationMap(surface, target) {
       case "overview": setViewMode("overview"); updateView(overview); break;
       case "locate":
         if (!map.hasLayer(vehicle)) break;
-        setViewMode(navigating ? "follow" : "manual");
-        updateView(navigating ? follow : () => map.setView(vehicle.getLatLng(), map.getZoom(), {animate: false}));
+        setViewMode(navigating ? "follow" : "position");
+        updateView(navigating ? follow : followPosition);
         break;
     }
   });
@@ -217,7 +235,7 @@ export function createNavigationMap(surface, target) {
         return;
       }
       const {roads = [], lanes = [], oemLanes = [], routes = [], origin, destination: requestedEnd} = geometry;
-      const useLocal = roads.length > 0 && !origin && !oemLanes.length;
+      const useLocal = roads.length > 0 && !origin && !oemLanes.length && !position && !routes.length;
       const firstView = !map || useLocal !== local;
       if (firstView) open(useLocal);
       const geometryChanged = lastGeometry !== geometry;
@@ -257,13 +275,16 @@ export function createNavigationMap(surface, target) {
       overviewButton.hidden = !navigating;
       locateButton.disabled = !map.hasLayer(vehicle);
       if (firstView || navigationChanged || fitView) {
-        setViewMode(navigating ? "follow" : "fit");
+        setViewMode(navigating ? "follow" : position && !routes.length ? "position" : "fit");
         updateView(() => {
-          if (!navigating || !map.hasLayer(vehicle)) fit();
-          else follow();
+          if (navigating && map.hasLayer(vehicle)) follow();
+          else if (view === "position") followPosition();
+          else fit();
         });
       } else if (view === "follow" && (positionChanged || geometryChanged)) {
         updateView(follow);
+      } else if (view === "position" && positionChanged) {
+        updateView(followPosition);
       } else if (view === "overview" && (routeChanged || positionChanged)) {
         updateView(overview);
       }

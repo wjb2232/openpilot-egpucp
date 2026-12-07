@@ -1,0 +1,22 @@
+[Unit]
+Description=BYD GNSS PPS clock reference monitor
+After=local-fs.target com.byd.systemd.gnssAccess.service
+RequiresMountsFor=/userdata/byd-pps-sync
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /userdata/byd-pps-sync/pps_monitor.py
+Restart=on-failure
+RestartSec=3
+RuntimeDirectory=byd-pps-sync
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run/byd-pps-sync
+DevicePolicy=closed
+DeviceAllow=/dev/GNSS_PPS r
+DeviceAllow=/dev/ptp0 r
+
+[Install]
+WantedBy=multi-user.target

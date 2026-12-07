@@ -259,7 +259,6 @@ sampler=
 
 systemctl is-active --quiet com.byd.systemd.gnssAccess.service
 systemctl is-active --quiet openpilot-byd-gnssd.service
-systemctl is-active --quiet mmt.mfr.prestart.service
 for iface in can0 can1; do
   flags=$(<"/sys/class/net/$iface/flags")
   (( !(flags & 1) )) || exit 9
