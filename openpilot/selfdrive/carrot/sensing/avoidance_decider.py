@@ -59,7 +59,7 @@ def est_height_m(detPxH: float, d_m: float) -> float:
 
 class TrackCtx:
   """决策侧每 track 状态(v_rel 时序窗 + step-off 计数 + tier 单调账)。"""
-  __slots__ = ("tier", "d_hist", "stepoff_n", "seen_n", "tier_since_ns")
+  __slots__ = ("tier", "d_hist", "stepoff_n", "seen_n", "tier_since_ns", "outside_count", "outside_stamp")
 
   def __init__(self):
     self.tier = T_OBSERVE
@@ -67,12 +67,15 @@ class TrackCtx:
     self.stepoff_n = 0
     self.seen_n = 0
     self.tier_since_ns = 0
+    self.outside_count = 0
+    self.outside_stamp = 0
 
 
 class AvoidanceDecider:
-  def __init__(self, mono_profile: bool = True, hysteresis_floor_s: float = 1.0):
+  def __init__(self, mono_profile: bool = True, hysteresis_floor_s: float = 1.0, confirm_release: bool = False):
     self.mono = mono_profile
     self.hold_s = hysteresis_floor_s
+    self.confirm_release = confirm_release
     self.ctx: dict[int, TrackCtx] = {}
     self.last_now_ns = 0
 
@@ -142,6 +145,14 @@ class AvoidanceDecider:
       if tau_pot is not None and tau_pot <= ttc_entry:
         in_gate = True                              # 提前带准入(只准 prepare)
 
+      if self.confirm_release:
+        stamp = int(tr.tExposureNs)
+        if in_gate or not tr.confirmed:
+          ctx.outside_count = 0
+        elif stamp > ctx.outside_stamp:
+          ctx.outside_count = min(3, ctx.outside_count + 1)
+        ctx.outside_stamp = max(ctx.outside_stamp, stamp)
+
       envelope_in = vEgo_kmh <= enter_kmh or (ctx.tier > T_OBSERVE and vEgo_kmh <= maintain_kmh)
 
       if not tr.confirmed:
@@ -163,7 +174,8 @@ class AvoidanceDecider:
       elif in_gate and not envelope_in:
         new = T_ALERT_ONLY                          # vEgo 越名义包络: 只告警(§0.7 >60 行)
       else:
-        new = ctx.tier if ctx.tier > T_OBSERVE else T_OBSERVE
+        release = self.confirm_release and ctx.outside_count >= 3
+        new = T_OBSERVE if release else ctx.tier
 
       # 单调: tier 只升不降(窗口内);迟滞保持 hold_s
       if new > ctx.tier or (now_ns - ctx.tier_since_ns) > self.hold_s * 1e9:

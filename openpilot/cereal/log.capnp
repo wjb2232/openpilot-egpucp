@@ -2666,6 +2666,7 @@ struct SmallObjectTrack {
   tFirstSeenNs @17 :Int64;
   validAssocCount @18 :UInt16;
   actualPeriodNs @19 :UInt32;
+  bydMfrTrackId @21 :UInt64;
   detPxH       @20 :UInt16; # 检测框可见高 px(像素门一手值,修订 19)
 }
 
@@ -2692,6 +2693,9 @@ struct SmallObjectTracks {
   tracks        @0 :List(SmallObjectTrack);
   frameId       @1 :UInt64;
   modelLatencyMs @2 :Float32;
+  bydMfrPublisher @3 :UInt64;
+  bydMfrSourceTimeUs @4 :UInt64;
+  bydMfrPartition @5 :Text;
 }
 
 struct Event {
@@ -2792,6 +2796,8 @@ struct Event {
 
     lateralManeuverPlan @150 :LateralManeuverPlan;
     smallObjectTracks @155 :SmallObjectTracks;   # §7.16 observation surface (rev 18/19)
+    bydSmallObjectTracks @157 :SmallObjectTracks;
+    bydAvoidanceState @158 :AvoidanceState;
     avoidanceState @156 :AvoidanceState;   # §7.2 动作状态面(修订19/26,decider→UI/planner)
 
     # *********** debug ***********

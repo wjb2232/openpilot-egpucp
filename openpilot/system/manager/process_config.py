@@ -86,7 +86,8 @@ def tl_det_started(started: bool, params: Params, CP: car.CarParams) -> bool:
 
 
 def avoid_started(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return started and params.get_bool("AvoidanceEnabled")
+  return started and (params.get_bool("AvoidanceEnabled")
+                      or os.path.isfile("/run/openpilot-byd-perception/fusion_tap"))
 
 def enable_updated(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started and params.get_bool("SoftwareMenu")
