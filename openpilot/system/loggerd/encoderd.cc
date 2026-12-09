@@ -133,7 +133,20 @@ void encoder_thread(EncoderdState *s, const LogCameraInfo &cam_info, bool encode
       // Prime VIDC with one frame so firmware loading, DMA mapping, and codec
       // headers are complete before a user requests Carrot Vision.
       const bool session_active = !encode_on_demand || params.getBool("CarrotVisionActive");
-      const bool idle = !session_active && !prewarm_pending;
+      bool selected_camera = true;
+      if (encode_on_demand) {
+        const std::string selected = params.get("CarrotVisionCamera");
+        if (selected.empty()) {
+          selected_camera = cam_info.stream_type == VISION_STREAM_ROAD;
+        } else if (cam_info.stream_type == VISION_STREAM_ROAD) {
+          selected_camera = selected == "road";
+        } else if (cam_info.stream_type == VISION_STREAM_DRIVER) {
+          selected_camera = selected == "driver";
+        } else if (cam_info.stream_type == VISION_STREAM_WIDE_ROAD) {
+          selected_camera = selected == "wideRoad";
+        }
+      }
+      const bool idle = (!session_active || !selected_camera) && !prewarm_pending;
       for (auto &e : encoders) {
         e->set_idle(idle);
       }
@@ -225,7 +238,7 @@ int main(int argc, char* argv[]) {
     if (mode == "--stream") {
       encoderd_thread(stream_cameras_logged);
     } else if (carrot_vision_mode) {
-      encoderd_thread(carrot_vision_cameras_logged, true);
+      encoderd_thread(stream_cameras_logged, true);
     } else {
       LOGE("Argument '%s' is not supported", mode.c_str());
     }

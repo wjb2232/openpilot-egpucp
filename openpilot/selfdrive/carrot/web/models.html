@@ -160,7 +160,7 @@
   分片包是仓库自带编译器产出的 split 形态（warp 在集成 GPU，实测 34ms/帧、不丢帧）；
   预编译包是 fused 形态（warp 在 eGPU，每帧整帧过 USB，约 58ms/帧、会丢帧）——
   两者只是"交付方式"，用哪个由上面的开关决定。<br>
-  预编译包在 <code>/data/media/0/carrot/models/</code>，分片包在
+  预编译包在 <code>/userdata/media/0/carrot/models/</code>，分片包在
   <code>&lt;openpilot&gt;/selfdrive/modeld/models/</code>，多个模型可以共存。
 </footer>
 

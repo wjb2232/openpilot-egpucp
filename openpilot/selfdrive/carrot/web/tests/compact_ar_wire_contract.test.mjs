@@ -34,9 +34,9 @@ const arContract = {
   modelV2: [9, [
     "frameId", "frameIdExtra", "position", "velocity", "laneLines", "laneLineProbs",
     "roadEdges", "roadEdgeStds", "leadsV3", "laneLineStds", "frameAge",
-    "frameDropPerc", "modelExecutionTime",
+    "frameDropPerc", "modelExecutionTime", "wideFrameId", "wideTimestampEof",
   ]],
-  liveCalibration: [10, ["calStatus", "calCycle", "calPerc", "validBlocks", "rpyCalib", "height"]],
+  liveCalibration: [10, ["calStatus", "calCycle", "calPerc", "validBlocks", "rpyCalib", "height", "calibSeq", "cams", "wideCameraFromCalib"]],
   roadCameraState: [11, ["frameId", "sensor", "timestampEof"]],
   radarState: [13, [
     "leadOne", "leadTwo", "leadRight", "leadLeft", "leadsLeft", "leadsCenter", "leadsRight",
@@ -217,8 +217,8 @@ test("native AR encoders retain the shared field sequence and route limit", () =
     encode_selfdrive_state: arContract.selfdriveState[1],
     encode_device_state: arContract.deviceState[1],
     encode_gps: arContract.gpsLocationExternal[1],
-    encode_model_v2: arContract.modelV2[1].filter((field) => field !== "leadsV3"),
-    encode_live_calibration: arContract.liveCalibration[1],
+    encode_model_v2: arContract.modelV2[1].slice(0, -2).filter((field) => field !== "leadsV3"),
+    encode_live_calibration: arContract.liveCalibration[1].slice(0, 6),
     encode_radar_state: arContract.radarState[1],
     encode_camera_odometry: arContract.cameraOdometry[1],
     encode_live_pose: arContract.livePose[1],
@@ -254,7 +254,7 @@ test("native AR encoders retain the shared field sequence and route limit", () =
   assert.match(browserSource, /const AR_SERVICES = \["cameraOdometry", "livePose", "carrotNavi"\];/);
 });
 
-test("deviceState uses the source encoder across rolling native updates", () => {
-  assert.match(rawWsSource, /encode_compact_frame_native is not None and service != "deviceState"/);
+test("raw WebSocket uses the source encoder for fields absent from native codecs", () => {
+  assert.match(rawWsSource, /encode_compact_frame_native is not None and service not in \("deviceState", "liveCalibration", "modelV2"\)/);
   assert.match(replaySource, /encode_compact_frame_native is not None and service != "deviceState"/);
 });

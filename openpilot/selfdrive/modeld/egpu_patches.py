@@ -58,21 +58,21 @@ AM_POWER_LIMIT = ""  # the chunked model runs uncapped; see AM_POWER_LIMIT_PRECO
 AM_POWER_LIMIT_PRECOMPILED = "120"
 
 # Runtime control for that cap, read at interpreter start by the precompiled worker from
-# /data/egpu_power_limit:
+# /userdata/egpu_power_limit:
 #   file missing -> AM_POWER_LIMIT_PRECOMPILED (the 120W wall above)
 #   empty file   -> no cap at all (the GPU runs at its own SMU PPT limit)
 #   a number     -> that many watts ("150", "150W", "150.0" all mean 150W)
 # A file instead of an env override so the choice survives a stack restart and is made on
 # the device, without editing launch_env.sh, this file or anything upstream.
 # EGPU_POWER_LIMIT_FILE only exists so tests can point at a temp path.
-EGPU_POWER_LIMIT_FILE = os.environ.get("EGPU_POWER_LIMIT_FILE", "/data/egpu_power_limit")
+EGPU_POWER_LIMIT_FILE = os.environ.get("EGPU_POWER_LIMIT_FILE", "/userdata/egpu_power_limit")
 
 # Firmware search order for fetch_fw: the read-only system dir AGNOS ships, then the
 # persistent dir the model server fills. The in-tree blobs (see firmware_bases()) are
 # appended when this checkout has them.
 FIRMWARE_BASES = (
   "/lib/firmware",
-  "/data/media/0/carrot/firmware",
+  "/userdata/media/0/carrot/firmware",
 )
 
 def _link_failure(detail: str) -> bool:

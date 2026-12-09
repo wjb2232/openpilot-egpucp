@@ -136,12 +136,28 @@ class TrtModelState:
           from openpilot.selfdrive.modeld.gpu_warp import GpuWarp
           lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'libgpuwarp.so')
           if os.path.isfile(lib):
+            binding = self.trt.io['new_img']
+            if binding['npdt'] not in (np.uint8, np.float16):
+              raise TypeError(f"GPU warp does not support new_img dtype {binding['npdt']}")
             self._gpu_warp = GpuWarp(self.trt, lib)
+            if binding['npdt'] == np.float16:
+              # Kernels pack bytes; each byte must be converted to an FP16 value, not reinterpreted.
+              cast_path = os.path.join(os.path.dirname(lib), 'libbyd_warp_cast.so')
+              self._warp_cast = ctypes.CDLL(cast_path)
+              self._warp_cast.byd_cast_u8_half.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
+              self._warp_cast.byd_cast_u8_half.restype = ctypes.c_int
+              self._gpu_warp._mapped_ok = False
+              self.trt._push()
+              try:
+                self._warp_u8_dev = self.trt._cuda_malloc(self._new_img.size)
+              finally:
+                self.trt._pop()
             self.trt.skip_h2d.add('new_img')
             self._gpu_warp_msg = 'GPU warp (warp_kernel.cu)'
           else:
             self._gpu_warp_msg = 'CPU warp (libgpuwarp.so missing)'
         except Exception:
+          self._gpu_warp = None
           cloudlog.exception('GPU warp init failed, CPU warp stays')
     else:
       img_shp = self.input_shapes['img']            # (1, 12, 128, 256) -> 2 frames
@@ -203,7 +219,7 @@ class TrtModelState:
     """GPU 版 _warp: 结果直写引擎 new_img 设备缓冲。调用方需已 push CUDA context。
     输出布局与 _new_img 一致: [cam][6 平面][128 行][256 列], 平面字节偏移 =
     cam_idx * 196608 + p * 32768。"""
-    out_dev = self.trt.io['new_img']['dev']
+    out_dev = getattr(self, '_warp_u8_dev', self.trt.io['new_img']['dev'])
     out_w, out_h = MODEL_W // 2, MODEL_H // 2
     cam_bytes = 6 * out_w * out_h
     if np.count_nonzero(transform) == 0:
@@ -314,6 +330,13 @@ class TrtModelState:
       try:
         self._warp_gpu(bufs['img'], frame_buf, transforms['img'], 0)
         self._warp_gpu(bufs['big_img'], big_frame_buf, transforms['big_img'], 1)
+        if hasattr(self, '_warp_u8_dev'):
+          rc = self._warp_cast.byd_cast_u8_half(self._warp_u8_dev, self.trt.io['new_img']['dev'], self._new_img.size)
+          if rc:
+            raise RuntimeError(f'GPU warp FP16 conversion failed: {rc}')
+        # Warp kernels use the default stream; TRT Graph uses a nonblocking stream.
+        if (rc := self._gpu_warp.lib.gpuw_sync()):
+          raise RuntimeError(f'GPU warp synchronization failed: {rc}')
       except Exception:
         # 单帧失败即永久回退 CPU: 恢复 new_img 的 H2D 上传并补跑本帧 CPU warp
         cloudlog.exception('GPU warp failed, falling back to CPU warp')
@@ -369,6 +392,9 @@ class TrtModelState:
     return outputs_dict
 
   def warmup(self) -> None:
+    # First eager inference copies next_state_* into state_* on device.
+    # cudaMalloc does not initialize either end of this feedback loop.
+    self.reset()
     # Random frames, never zeros: the model emits inf/NaN on all-zero input and
     # prev_feat feeds back into features_buffer, poisoning every later frame.
     dummy = {k: np.random.randint(0, 255, self.frame_copy_size, dtype=np.uint8)

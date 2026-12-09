@@ -100,7 +100,7 @@ def model_cache_dir() -> Path:
   if cache_override := os.getenv("CARROT_BIG_MODEL_DIR"):
     return Path(cache_override)
   if Path("/TICI").is_file():
-    return Path("/data/media/0/carrot/models")
+    return Path("/userdata/media/0/carrot/models")
   return Path.home() / ".comma" / "models"
 
 

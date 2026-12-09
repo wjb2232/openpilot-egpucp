@@ -32,7 +32,7 @@ def param_text(params: Any, key: str, default: str = "unknown") -> str:
 
 
 def repo_dir() -> str:
-  return os.environ.get("CARROT_REPO_DIR", "/data/openpilot")
+  return os.environ.get("CARROT_REPO_DIR", "/userdata/openpilot")
 
 
 def git_text(args: list[str], default: str = "") -> str:

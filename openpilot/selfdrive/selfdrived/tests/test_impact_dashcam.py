@@ -197,8 +197,9 @@ def extract_function(path, cls, method, namespace):
   return namespace[method]
 
 
-@pytest.mark.parametrize('blocked', ['', 'replay', 'simulation', 'notCar', 'passive', 'offroad', 'uncalibrated', 'stalePose'])
+@pytest.mark.parametrize('blocked', ['', 'replay', 'simulation', 'notCar', 'passive', 'offroad', 'uncalibrated', 'stalePose', 'jetsonBench'])
 def test_runtime_sensor_wiring_and_exclusions(blocked):
+  from openpilot.common.transformations.camera_calib import from_live_calibration
   now = [1.0]
   clock = SimpleNamespace(monotonic=lambda: now[0])
   sensor = log.SensorEventData.new_message()
@@ -212,6 +213,7 @@ def test_runtime_sensor_wiring_and_exclusions(blocked):
   calibration.calStatus = 'uncalibrated' if blocked == 'uncalibrated' else 'calibrated'
   class Messages(dict):
     updated = {'accelerometer': True}
+    seen = {'pandaStates': blocked != 'jetsonBench'}
     alive = valid = {'accelerometer': True}
     def all_checks(self, services):
       return True
@@ -221,6 +223,8 @@ def test_runtime_sensor_wiring_and_exclusions(blocked):
     sm=sm, initialized=True, impact_detector=ImpactDetector(), impact_dashcam=ImpactDashcam(Memory(), Memory()))
   method = extract_function(Path(__file__).parents[1] / 'selfdrived.py', 'SelfdriveD', 'update_impact_dashcam',
     {'time': clock, 'log': log, 'REPLAY': blocked == 'replay', 'SIMULATION': blocked == 'simulation',
+     'JETSON': blocked in ('', 'jetsonBench'),
+     'from_live_calibration': from_live_calibration,
      'cloudlog': SimpleNamespace(warning=lambda *_: None, exception=lambda *_: None)})
   for t in (1.0, 1.01):
     now[0] = t

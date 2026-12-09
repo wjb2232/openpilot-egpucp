@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 import time
 
-DISPLAY_FLAG = Path('/data/signal-color-shadow/display_enabled')
+DISPLAY_FLAG = Path('/userdata/signal-color-shadow/display_enabled')
 DISPLAY_PATH = Path('/dev/shm/carrot_signal_display.json')
 STATUS_PATH = Path('/dev/shm/carrot_signal_display_status.json')
 MAX_BYTES = 8192

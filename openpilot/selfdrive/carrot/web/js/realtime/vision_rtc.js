@@ -8,6 +8,15 @@ var setCarrotVisionState = window.CarrotVisionSetState;
 
 const RTC_STATS_POLL_MS = 5000;
 const RTC_STREAM_BUSY_CODE = "carrot_vision_busy";
+let RTC_CAMERA = "road";
+function rtcGetCamera() {
+  return RTC_CAMERA;
+}
+function rtcSetCamera(camera) {
+  if (!["road", "driver", "wideRoad"].includes(camera)) throw new Error(`Unknown camera: ${camera}`);
+  if (RTC_CAMERA !== camera) window.CarrotVisionFrameSync?.reset?.();
+  RTC_CAMERA = camera;
+}
 const RTC_DEVICE_ID = String(window.CarrotStreamIdentity?.deviceId
   || window.CarrotStreamIdentity?.clientId
   || `carrot-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
@@ -853,13 +862,14 @@ function rtcApplyFrameSyncPacket(data) {
   const buffer = data instanceof ArrayBuffer
     ? data
     : (ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : null);
-  if (!buffer || buffer.byteLength !== 12) return;
+  const wide = RTC_CAMERA === "wideRoad";
+  if (!buffer || buffer.byteLength !== (wide ? 20 : 12)) return;
   const view = new DataView(buffer);
-  if (view.getUint8(0) !== 0x43 || view.getUint8(1) !== 0x56
-      || view.getUint8(2) !== 0x46 || view.getUint8(3) !== 0x31) return;
-  const frameId = view.getUint32(4, false);
-  const rtpTimestamp = view.getUint32(8, false);
-  window.CarrotVisionFrameSync?.noteRtpFrameMapping?.(rtpTimestamp, frameId);
+  if (view.getUint32(0) !== (wide ? 0x43564632 : 0x43564631)) return;
+  const frameId = view.getUint32(4);
+  const rtpTimestamp = view.getUint32(8);
+  const timestampEof = wide ? Number(view.getBigUint64(12)) : null;
+  window.CarrotVisionFrameSync?.noteRtpFrameMapping?.(rtpTimestamp, frameId, timestampEof);
 }
 
 function rtcHandleFrameSyncMessage(event, pc = null) {
@@ -948,7 +958,7 @@ function rtcNudgePlayback(pc, video, reason = "decode stalled while RTP advances
 }
 
 function requestCarrotVisionRecovery(reason, options = {}) {
-  if (rtcOwnershipBlocked()) return false;
+  if (rtcOwnershipBlocked() || (RTC_PENDING_PC || RTC_PC)?.__carrotWaitingForSwitchFrame) return false;
   const force = Boolean(options.force);
   const allowConnecting = Boolean(options.allowConnecting);
   const allowPending = Boolean(options.allowPending);
@@ -1099,6 +1109,7 @@ function rtcBindVideoEvents() {
   };
 
   video.addEventListener("playing", () => {
+    if ((RTC_PENDING_PC || RTC_PC)?.__carrotWaitingForSwitchFrame) return;
     RTC_FREEZE_STATE.everDecodedFrame = true;
     rtcDisarmFirstFrameTimeout(RTC_PC);
     rtcClearVideoHold();
@@ -1294,16 +1305,38 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = RTC_STREAM_FETCH_
   }
 }
 
+function rtcWaitForSwitchFrame(pc, video, signal) {
+  return new Promise((resolve, reject) => {
+    const events = ["loadeddata", "canplay", "playing", "resize"];
+    const finish = (error) => {
+      clearTimeout(timer);
+      for (const event of events) video.removeEventListener(event, check);
+      signal.removeEventListener("abort", abort);
+      if (error) reject(error);
+      else resolve();
+    };
+    const check = () => {
+      if (RTC_PC === pc && rtcPeerTransactionIsCurrent(pc) && rtcVideoHasRenderableFrame(video)) finish();
+    };
+    const abort = () => finish(new RTC_CONNECTION_TRANSACTION_API.AbortError("Camera switch superseded"));
+    const timer = setTimeout(() => finish(new Error("Camera produced no initial frame")), RTC_INITIAL_FRAME_TIMEOUT_MS);
+    for (const event of events) video.addEventListener(event, check);
+    signal.addEventListener("abort", abort, { once: true });
+    check();
+  });
+}
+
 let _rtcConnecting = false;
 let RTC_CONNECTING_TRANSACTION = null;
 
 async function rtcConnectOnce(options = {}) {
   const force = Boolean(options.force);
   const takeover = options.takeover === true;
-  if (!shouldRunCarrotVisionRealtime()) return;
-  if (rtcOwnershipBlocked() && !takeover) return;
-  if ((_rtcConnecting || RTC_PENDING_PC) && !force) return;
-  if (!force && RTC_PC && (RTC_PC.connectionState === "connected" || RTC_PC.connectionState === "connecting") && rtcHasLiveTrack()) return;
+  const recover = options.recover !== false;
+  if (!shouldRunCarrotVisionRealtime()) return false;
+  if (rtcOwnershipBlocked() && !takeover) return false;
+  if ((_rtcConnecting || RTC_PENDING_PC) && !force) return false;
+  if (!force && RTC_PC && (RTC_PC.connectionState === "connected" || RTC_PC.connectionState === "connecting") && rtcHasLiveTrack()) return true;
 
   if (takeover) rtcSetOwnershipBlocked(false, "", "vision takeover requested");
 
@@ -1334,7 +1367,7 @@ async function rtcConnectOnce(options = {}) {
     // No standby PC. Freeze the last frame on the hold canvas, then tear the old
     // peer down before creating its replacement so recovery never doubles RTP.
     const hadLiveStream = Boolean(previousPc && rtcHasLiveTrack());
-    if (hadLiveStream) rtcCaptureVideoHoldFrame();
+    if (hadLiveStream && (recover || !getRtcStageElement()?.classList.contains("is-video-held"))) rtcCaptureVideoHoldFrame();
     await rtcDisconnect({
       keepVideo: true,
       preserveTransaction: transaction,
@@ -1365,6 +1398,7 @@ async function rtcConnectOnce(options = {}) {
     });
     rtcPcLabel(pc);
     pc.__carrotTrackSeen = false;
+    pc.__carrotWaitingForSwitchFrame = !recover;
     pc.__carrotCreatedAtMs = Date.now();
     pc.__carrotAttemptId = attemptId;
     pc.__carrotRtcGeneration = transaction.generation;
@@ -1387,7 +1421,7 @@ async function rtcConnectOnce(options = {}) {
     }
 
     // teleoprtc uses the "data" label for the offer-side channel. Carrot Vision
-    // carries only a 12-byte RTP timestamp/source-frame mapping on it; state
+    // carries RTP timestamp/source-frame mappings on it; state
     // remains on the single Compact WebSocket.
     const frameSyncChannel = pc.createDataChannel("data", {
       ordered: false,
@@ -1425,10 +1459,10 @@ async function rtcConnectOnce(options = {}) {
       RTC_CONNECTION_TRANSACTIONS.markActive(transaction);
       rtcStatusSet("track: " + ev.track.kind);
       rtcDisarmTrackTimeout(pc);
-      rtcArmFirstFrameTimeout(RTC_INITIAL_FRAME_TIMEOUT_MS, pc);
+      if (recover) rtcArmFirstFrameTimeout(RTC_INITIAL_FRAME_TIMEOUT_MS, pc);
       RTC_FAIL_COUNT = 0;
       rtcResetFreezeWatchdog();
-      rtcClearVideoHold();
+      if (recover) rtcClearVideoHold();
       startRtcPerfPolling(true);
       collectRtcPerfStats().catch(() => {});
       requestCarrotVisionRender();
@@ -1438,7 +1472,7 @@ async function rtcConnectOnce(options = {}) {
         if (RTC_PC !== pc || !rtcPeerTransactionIsCurrent(pc)) return;
         videoEl.play().catch(() => {});
         collectRtcPerfStats().catch(() => {});
-        rtcArmFirstFrameTimeout(RTC_INITIAL_FRAME_TIMEOUT_MS, pc);
+        if (!pc.__carrotWaitingForSwitchFrame) rtcArmFirstFrameTimeout(RTC_INITIAL_FRAME_TIMEOUT_MS, pc);
         setCarrotVisionPhase(CARROT_VISION_PHASE.FIRST_FRAME_WAITING, {
           reason: "rtc track unmuted",
           rtc: { state: "track-unmuted", pending: false, pcLabel: rtcPcLabel(pc), trackSeen: true, liveTrack: true },
@@ -1483,6 +1517,7 @@ async function rtcConnectOnce(options = {}) {
         collectRtcPerfStats().catch(() => {});
       }
       if (state === "failed" || state === "closed") {
+        if (pc.__carrotWaitingForSwitchFrame) return;
         window.CarrotVisionNetworkRecovery?.reportTransportFailure?.(`rtc connection ${state}`);
         rtcRecover("dead", `rtc connection ${state}`, { pc, rtcState: state });
       }
@@ -1504,6 +1539,7 @@ async function rtcConnectOnce(options = {}) {
         collectRtcPerfStats().catch(() => {});
       }
       if (state === "failed" || state === "closed") {
+        if (pc.__carrotWaitingForSwitchFrame) return;
         window.CarrotVisionNetworkRecovery?.reportTransportFailure?.(`rtc ice ${state}`);
         rtcRecover("dead", `rtc ice ${state}`, { pc, rtcState: `ice-${state}` });
       }
@@ -1521,7 +1557,7 @@ async function rtcConnectOnce(options = {}) {
 
     const body = {
       sdp: pc.localDescription.sdp,
-      cameras: ["road"],
+      cameras: [RTC_CAMERA],
       bridge_services_in: [],
       bridge_services_out: [],
       client_id: RTC_CLIENT_ID,
@@ -1575,8 +1611,16 @@ async function rtcConnectOnce(options = {}) {
         rtc: { state: "track-waiting", pending: true, pcLabel: rtcPcLabel(pc), trackSeen: false, liveTrack: false },
         updateRtcStatus: false,
       });
-      rtcArmTrackTimeout(RTC_INITIAL_TRACK_TIMEOUT_MS, pc);
+      if (recover) rtcArmTrackTimeout(RTC_INITIAL_TRACK_TIMEOUT_MS, pc);
     }
+    if (!recover) {
+      await rtcWaitForSwitchFrame(pc, video, transaction.signal);
+      rtcAssertCurrentTransaction(transaction, pc, "first camera frame");
+      pc.__carrotWaitingForSwitchFrame = false;
+      rtcClearVideoHold();
+      requestCarrotVisionRender();
+    }
+    return true;
   } catch (e) {
     if (!RTC_CONNECTION_TRANSACTIONS.isCurrent(transaction) || rtcIsConnectionAbort(e)) {
       RTC_CONNECTION_TRANSACTIONS.cancel("connection attempt aborted", transaction);
@@ -1586,20 +1630,31 @@ async function rtcConnectOnce(options = {}) {
         attemptId: transaction.attemptId,
       }, pc || previousPc);
       rtcClosePeer(pc);
-      return;
+      return false;
     }
     if (e instanceof CarrotVisionStreamBusyError || e?.code === RTC_STREAM_BUSY_CODE) {
+      if (!recover) {
+        RTC_CONNECTION_TRANSACTIONS.cancel("manual camera connection busy", transaction);
+        if (RTC_PENDING_PC === pc) RTC_PENDING_PC = null;
+        return false;
+      }
       rtcMarkOwnershipBusy(e?.message || "");
-      return;
+      return false;
     }
     rtcTrace("connect_error", {
       message: e?.message || String(e),
     }, pc || RTC_PENDING_PC || previousPc || RTC_PC);
+    rtcStatusSet("error: " + e.message);
+    if (!recover) {
+      RTC_CONNECTION_TRANSACTIONS.cancel("manual camera connection failed", transaction);
+      if (RTC_PENDING_PC === pc) RTC_PENDING_PC = null;
+      return false;
+    }
     window.CarrotVisionNetworkRecovery?.reportTransportFailure?.(
       e?.message || "rtc connection error",
     );
-    rtcStatusSet("error: " + e.message);
     rtcRecover("dead", e?.message || "rtc connect error", { pc: pc || RTC_PENDING_PC || RTC_PC, rtcState: "error" });
+    return false;
   } finally {
     if (RTC_CONNECTING_TRANSACTION === transaction) {
       RTC_CONNECTING_TRANSACTION = null;
@@ -1690,6 +1745,8 @@ window.CarrotVisionRtc = {
   disarmTrackTimeout: rtcDisarmTrackTimeout,
   disarmFirstFrameTimeout: rtcDisarmFirstFrameTimeout,
   exitPictureInPicture: rtcExitPictureInPicture,
+  getCamera: rtcGetCamera,
+  setCamera: rtcSetCamera,
   getVideoElement: getRtcVideoElement,
   hasCompactState: () => Boolean(window.CarrotVisionRaw?.hasCompactState?.()),
   hasLiveTrack: rtcHasLiveTrack,

@@ -4,7 +4,7 @@
 **原车前雷达**和**外挂激光雷达**两条链路的原始量、判定中间量、最终输出
 都落盘，事后可以离线复盘。
 
-写盘位置 ``/data/amapnavi_debug/``，行缓冲（断电最多丢最后一行），
+写盘位置 ``/userdata/amapnavi_debug/``，行缓冲（断电最多丢最后一行），
 按大小滚动，总量有上限。开关是 nav_params 的 ``LogDebugData``。
 
 每行一个 JSON 对象。``ty`` 区分记录类型，字段名刻意用短名压体积：
@@ -38,7 +38,7 @@ import json
 import os
 import time
 
-LOG_DIR = "/data/amapnavi_debug"
+LOG_DIR = "/userdata/amapnavi_debug"
 MAX_FILE_BYTES = 32 * 1024 * 1024   # 单文件上限 32MB（约 1.5~2 小时）
 MAX_FILES = 12                      # 保留最近 12 个文件（约 400MB 上限）
 HEARTBEAT_S = 1.0                   # 心跳间隔

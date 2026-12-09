@@ -9,7 +9,7 @@ from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.onroad.alert_renderer import AlertRenderer
 from openpilot.selfdrive.ui.onroad.driver_preview import DriverPreview
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer
-from openpilot.selfdrive.ui.onroad.targets_overlay import DevTargetsOverlay
+from openpilot.selfdrive.ui.onroad.targets_overlay import COAST_HOLD_S, DevTargetsOverlay
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer
 from openpilot.selfdrive.ui.render_diagnostics import RenderDiagnostics
 from openpilot.selfdrive.ui.overlay_state import OverlayState
@@ -149,7 +149,11 @@ class AugmentedRoadView(CameraView):
     # §7.16 观察面 dev targets overlay(默认关;故障自动隐藏,零行车回退)
     _t = time.monotonic()
     self._targets_overlay.update(_t)
-    timing.call('targets', self._targets_overlay.render, self._content_rect, self.model_renderer)
+    camera_fresh = _t - self.frame_received_at <= COAST_HOLD_S
+    frame_rect = self.frame_rect if camera_fresh and not self._suppress_camera_for_cluster else None
+    frame_size = (self.frame.width, self.frame.height) if frame_rect is not None else None
+    timing.call('targets', self._targets_overlay.render, self._content_rect, self.model_renderer,
+                frame_rect, frame_size, self.stream_type == WIDE_CAM)
     tgt_ms = (time.monotonic() - _t) * 1000.0
 
     # Custom UI extension point - add custom overlays here

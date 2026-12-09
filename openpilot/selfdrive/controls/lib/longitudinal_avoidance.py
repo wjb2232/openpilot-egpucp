@@ -25,14 +25,17 @@ class AvoidanceExecutor:
     self.mono = mono_profile
     self.hb_t = 0.0
     self.last = {"applied": False}
+    self.holding_stop = False
+    self.last_braking_ns = None
+    self.braking_tracks = set()
 
   def floor_for(self, tiers, v_ego_ms: float, now_mono: float, mono_time_ns: int,
                 enabled: bool, engaged: bool):
     """tiers=[tier...](activity tiers);返回 (a_floor 或 None=不动, reason)"""
     if not enabled or not engaged:
       return None, "disabled"
-    age = now_mono - mono_time_ns * 1e-9
-    if age > self.STALE_S:
+    age_ns = round(now_mono * 1e9) - mono_time_ns
+    if not 0 <= age_ns <= round(self.STALE_S * 1e9):
       return None, "stale"
     ft = max(tiers) if tiers else 0
     if ft <= 0:
@@ -68,3 +71,42 @@ class AvoidanceExecutor:
       except Exception:
         pass
     return out
+
+  def apply_to_plan(self, planner, targets, car_state, stopping_speed, now_mono, mono_time_ns,
+                    enabled, engaged, hb=True):
+    engaged = engaged and not car_state.gasPressed and not car_state.brakePressed
+    planner.output_a_target = self.apply(
+      planner.output_a_target, targets, car_state.vEgo, now_mono, mono_time_ns,
+      enabled, engaged, hb=hb,
+    )
+    if not enabled or not engaged:
+      self.holding_stop = False
+      self.last_braking_ns = None
+      self.braking_tracks.clear()
+      return
+
+    floor = self.last["floor"]
+    if floor is not None:
+      planner.coasting_target = 0.0
+      planner.output_v_target_now = min(planner.output_v_target_now, car_state.vEgo)
+    now_ns = round(now_mono * 1e9)
+    stale_ns = round(self.STALE_S * 1e9)
+    braking_recently = self.last_braking_ns is not None and 0 <= now_ns - self.last_braking_ns <= stale_ns
+    if not braking_recently:
+      self.braking_tracks.clear()
+    if floor is not None:
+      self.braking_tracks.intersection_update(t.trackId for t in targets if t.tier >= 2)
+      if floor <= self.A_COMFORT:
+        self.braking_tracks.update(t.trackId for t in targets if t.tier >= 3)
+      if self.braking_tracks:
+        self.last_braking_ns = mono_time_ns
+        braking_recently = True
+    if braking_recently and 0.0 <= car_state.vEgo <= stopping_speed:
+      self.holding_stop = True
+    if self.holding_stop:
+      # The target may leave the camera view as the car stops. Yield to the driver
+      # or disengagement before allowing this stop to be released.
+      planner.output_should_stop = True
+      planner.output_v_target_now = 0.0
+      planner.coasting_target = 0.0
+      planner.output_a_target = min(planner.output_a_target, 0.0)

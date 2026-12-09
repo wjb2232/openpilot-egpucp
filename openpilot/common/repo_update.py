@@ -128,7 +128,7 @@ def recover_stale_index_lock(repo_dir: str) -> bool:
 
 def main() -> int:
   parser = argparse.ArgumentParser()
-  parser.add_argument("--repo", default="/data/openpilot")
+  parser.add_argument("--repo", default="/userdata/openpilot")
   parser.add_argument("command", nargs=argparse.REMAINDER)
   args = parser.parse_args()
   try:

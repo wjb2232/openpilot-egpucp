@@ -63,6 +63,8 @@ _services: dict[str, tuple] = {
   # §7.16 observation surface: smalldetd track output, dual-consumer (plannerd + dev UI overlay)
   "smallObjectTracks": (True, 20., None),
   "avoidanceState": (True, 20., None),
+  "bydSmallObjectTracks": (True, 10., None),
+  "bydAvoidanceState": (True, 10., None),
   "driverAssistance": (True, 20., 20),
   "procLog": (True, 0.5, 15, QueueSize.BIG),
   "gpsLocationExternal": (True, 10., 10),
@@ -85,7 +87,7 @@ _services: dict[str, tuple] = {
   "driverStateV2": (True, 20., 10),
   "driverMonitoringState": (True, 20., 10),
   "wideRoadEncodeIdx": (False, 20., 1),
-  "wideRoadCameraState": (True, 30., 20),
+  "wideRoadCameraState": (True, 20., 20),
   "drivingModelData": (True, 20., 10),
   "modelV2": (True, 20., None, QueueSize.BIG),
   "managerState": (True, 2., 1),

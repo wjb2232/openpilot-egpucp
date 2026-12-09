@@ -1,0 +1,23 @@
+[Unit]
+Description=Receive BYD D9 navigation guidance for openpilot
+RequiresMountsFor=/userdata/openpilot /app/algorithm/deploy
+After=openpilot.service network.target mmt.mfr.prestart.service
+PartOf=openpilot.service
+
+[Service]
+User=nvidia
+WorkingDirectory=/userdata/openpilot
+RuntimeDirectory=openpilot-byd-guidance
+RuntimeDirectoryMode=0755
+Environment=PYTHONDONTWRITEBYTECODE=1 PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION=python
+Environment=PYTHONPATH=/userdata/openpilot:/userdata/openpilot/pydeps:/app/algorithm/deploy/common/python:/app/algorithm/deploy/common/python/momenta_mfr_messages
+Environment=LD_LIBRARY_PATH=/app/algorithm/deploy/common/lib:/dimw/lib:/dimw/lib/obs
+Environment=MFR_IP=192.168.195.3 MFR_MASTER_URI=mfrrpc://127.0.0.1:11300
+Environment=MFR_DISTRIBUTED_MODE=1 MFR_DISABLE_MASTER=1 MFR_ENABLE_SHARED_MEMORY=2
+# Keep the standalone receiver outside the launcher's dotted-module cleanup match.
+ExecStart=/userdata/openpilot/.venv/bin/python3 /userdata/openpilot/openpilot/selfdrive/navd/byd_guidance_receiver.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=openpilot.service

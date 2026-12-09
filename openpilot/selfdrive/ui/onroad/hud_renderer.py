@@ -352,6 +352,8 @@ class HudRenderer(Widget):
       text, state = ui_state.jetlink_badge
     if getattr(ui_state, 'usbgpu_recovery_badge', None) and not ui_state.usbgpu_active:
       text, state = ui_state.usbgpu_recovery_badge
+    if getattr(ui_state, 'local_n16_active', False):
+      text, state = "N16 TRT", "active"
     color = {
       "active": COLORS.GREEN_210,
       "loading": COLORS.YELLOW_210,

@@ -1,0 +1,18 @@
+[Unit]
+Description=Carrot bench GNSS for the navigation map
+RequiresMountsFor=/userdata/openpilot /userdata/carrot-byd-road-refresh
+After=openpilot-byd-gnssd.service
+
+[Service]
+Type=simple
+RuntimeDirectory=carrot-byd-nav-live
+RuntimeDirectoryMode=0755
+Environment=PYTHONPATH=/userdata/openpilot PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=/bin/mount --bind /run/carrot-byd-nav-live /userdata/openpilot/openpilot/selfdrive/carrot/web/bench-nav-live
+ExecStart=/userdata/openpilot/.venv/bin/python3 /userdata/carrot-byd-road-refresh/live.py
+ExecStopPost=-/bin/umount /userdata/openpilot/openpilot/selfdrive/carrot/web/bench-nav-live
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

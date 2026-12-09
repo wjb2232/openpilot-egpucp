@@ -63,7 +63,7 @@ def decode_nms(out, nc=6):
 
 def main(argv=None):
   ap = argparse.ArgumentParser()
-  ap.add_argument("--plan", default="/data/trt_build/tl_own_best_fp16.plan")
+  ap.add_argument("--plan", default="/userdata/trt_build/tl_own_best_fp16.plan")
   args, _ = ap.parse_known_args(argv if argv is not None else sys.argv[1:])
   run = TrtRunner(args.plan)
   in_name = run.input_names[0]

@@ -29,7 +29,7 @@ from openpilot.common.rebuild_request import request_full_rebuild
 from openpilot.common.repo_update import RepoBusyError, child_lock_kwargs, repo_lock
 from openpilot.system.hardware import HARDWARE
 
-from ...config import PARAMS_BACKUP_PATH
+from ...config import DASHCAM_ROOT, PARAMS_BACKUP_PATH
 from ...services.auto_update import clear_recovered_git_ref_error
 from ...services.git_config import prepare_git_pull, repair_git_config
 from ...services.git_state import did_git_pull_update, write_git_pull_time
@@ -39,7 +39,7 @@ from . import jobs
 from .actions import normalize_action, validate_action, validate_shell_argv
 
 
-TMUX_LOG_PATH = "/data/media/tmux.log"
+TMUX_LOG_PATH = "/userdata/media/tmux.log"
 GIT_UPDATE_COMMIT_LIMIT = 20
 GIT_UPDATE_DISPLAY_LIMIT = 3
 
@@ -275,7 +275,7 @@ async def run_tool_job(job: Dict[str, Any]) -> None:
     return await _run_tool_job(job)
   try:
     with repo_lock():
-      await prepare_repo("/data/openpilot")
+      await prepare_repo("/userdata/openpilot")
       return await _run_tool_job(job)
   except (RepoBusyError, OSError, RuntimeError) as exc:
     busy = isinstance(exc, RepoBusyError)
@@ -286,7 +286,7 @@ async def run_tool_job(job: Dict[str, Any]) -> None:
 async def _run_tool_job(job: Dict[str, Any]) -> None:
   action = normalize_action(job.get("action"))
   body = job.get("payload") or {}
-  repo_dir = "/data/openpilot"
+  repo_dir = "/userdata/openpilot"
 
   try:
     action_error = validate_action(action)
@@ -686,7 +686,7 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
     if action == "delete_all_videos":
       jobs.progress(job, message="delete videos", current=1, total=1)
       deleted = 0
-      for path in ["/data/media/0/videos"]:
+      for path in ["/userdata/media/0/videos"]:
         if not os.path.isdir(path):
           continue
         for fn in glob.glob(os.path.join(path, "*")):
@@ -703,7 +703,7 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
     if action == "delete_all_logs":
       jobs.progress(job, message="delete logs", current=1, total=1)
       deleted = 0
-      for path in ["/data/media/0/realdata"]:
+      for path in [DASHCAM_ROOT]:
         if not os.path.isdir(path):
           continue
         for name in os.listdir(path):
@@ -767,7 +767,7 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
 
     if action == "reset_calib":
       jobs.progress(job, message="reset calibration", current=1, total=1)
-      for f in ["/data/params/d_tmp/CalibrationParams", "/data/params/d/CalibrationParams"]:
+      for f in ["/userdata/params/d_tmp/CalibrationParams", "/userdata/params/d/CalibrationParams"]:
         try:
           os.remove(f)
           jobs.append(job, f"removed {f}")
@@ -844,7 +844,7 @@ async def _run_tool_job(job: Dict[str, Any]) -> None:
       jobs.progress(job, message=cmd_str, current=1, total=1)
       jobs.append(job, f"$ {cmd_str}")
       try:
-        rc = await jobs.stream_exec(job, argv, cwd="/data/openpilot", timeout=10)
+        rc = await jobs.stream_exec(job, argv, cwd="/userdata/openpilot", timeout=10)
       except asyncio.TimeoutError:
         jobs.finish(
           job,
@@ -881,7 +881,7 @@ async def dispatch_sync(request: web.Request, body: Dict[str, Any]) -> web.Respo
     return await _dispatch_sync(request, body)
   try:
     with repo_lock():
-      await prepare_repo("/data/openpilot")
+      await prepare_repo("/userdata/openpilot")
       return await _dispatch_sync(request, body)
   except (RepoBusyError, OSError, RuntimeError) as exc:
     return web.json_response({"ok": False, "error": str(exc), "error_code": "GIT_BUSY" if isinstance(exc, RepoBusyError) else "GIT_PRECHECK_FAILED"}, status=409)
@@ -900,7 +900,7 @@ async def _dispatch_sync(request: web.Request, body: Dict[str, Any]) -> web.Resp
     return p.returncode, out.strip()
 
   try:
-    REPO_DIR = "/data/openpilot"
+    REPO_DIR = "/userdata/openpilot"
 
     if action == "git_pull":
       rc_config, out_config, target_head = await run_locked_thread(prepare_git_pull, REPO_DIR)
@@ -1173,7 +1173,7 @@ async def _dispatch_sync(request: web.Request, body: Dict[str, Any]) -> web.Resp
       return web.json_response({"ok": True, "out": out_all.strip(), "summary_key": "git_result_reset_repo_checkout_done", "summary_vars": {"branch": branch}, "empty_output": not out_all.strip()})
 
     if action == "delete_all_videos":
-      paths = ["/data/media/0/videos"]
+      paths = ["/userdata/media/0/videos"]
       deleted = 0
       for pth in paths:
         if not os.path.isdir(pth):
@@ -1187,7 +1187,7 @@ async def _dispatch_sync(request: web.Request, body: Dict[str, Any]) -> web.Resp
       return web.json_response({"ok": True, "out": f"deleted files: {deleted}"})
 
     if action == "delete_all_logs":
-      paths = ["/data/media/0/realdata"]
+      paths = [DASHCAM_ROOT]
       deleted = 0
       for pth in paths:
         if not os.path.isdir(pth):
@@ -1238,7 +1238,7 @@ async def _dispatch_sync(request: web.Request, body: Dict[str, Any]) -> web.Resp
 
     if action == "reset_calib":
       out_msg = []
-      for f in ["/data/params/d_tmp/CalibrationParams", "/data/params/d/CalibrationParams"]:
+      for f in ["/userdata/params/d_tmp/CalibrationParams", "/userdata/params/d/CalibrationParams"]:
         try:
           os.remove(f)
           out_msg.append(f"removed {f}")
@@ -1291,7 +1291,7 @@ async def _dispatch_sync(request: web.Request, body: Dict[str, Any]) -> web.Resp
       try:
         p = subprocess.run(
           argv,
-          cwd="/data/openpilot",
+          cwd="/userdata/openpilot",
           capture_output=True,
           text=True,
           timeout=10,

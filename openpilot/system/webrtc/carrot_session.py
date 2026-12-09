@@ -261,9 +261,9 @@ async def get_stream(request: web.Request):
     await prune_ended_stream_sessions(stream_dict)
     device_id = body.device_id or body.client_id
     client_key = webrtcd._stream_client_key(device_id, request.remote)
-    road_requested = "road" in body.cameras
-    if road_requested:
-      old_sessions, foreign_sessions = webrtcd._carrot_vision_road_sessions(stream_dict, client_key)
+    video_requested = bool(body.cameras)
+    if video_requested:
+      old_sessions, foreign_sessions = webrtcd._carrot_vision_video_sessions(stream_dict, client_key)
     else:
       old_sessions, foreign_sessions = [], []
 
@@ -273,7 +273,7 @@ async def get_stream(request: web.Request):
                         body.tab_id or "-", body.attempt_id or "-", body.takeover,
                         [getattr(old, "identifier", "?") for old in old_sessions])
 
-    if road_requested and foreign_sessions and not body.takeover:
+    if video_requested and foreign_sessions and not body.takeover:
       webrtcd.webrtcd_log("warning", "Carrot Vision stream rejected busy owner=%s requester=%s",
                           [getattr(session, "identifier", "?") for session in foreign_sessions], client_key)
       raise web.HTTPConflict(

@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh Carrot OEM road centerline cache on the BYD bench
+After=openpilot-byd-gnssd.service com.byd.systemd.gnssAccess.service
+RequiresMountsFor=/userdata/openpilot /userdata/carrot-byd-road-refresh
+ConditionPathExists=/userdata/carrot-byd-road-refresh/refresh.py
+
+[Service]
+Type=oneshot
+ExecCondition=/bin/systemctl is-active --quiet openpilot-byd-gnssd.service
+ExecStart=/usr/bin/python3 /userdata/carrot-byd-road-refresh/refresh.py
+TimeoutStartSec=180s
+Nice=10

@@ -65,7 +65,7 @@ def read_auto_update_state() -> Dict[str, Any]:
 def write_auto_update_event(status: str, **fields: Any) -> Dict[str, Any]:
   """Persist the latest automatic-update state and a bounded event history.
 
-  This lives under /data rather than in the checkout, so a repo reset or reboot
+  This lives under /userdata rather than in the checkout, so a repo reset or reboot
   cannot erase the evidence needed to diagnose a failed update/reboot cycle.
   """
   data = read_git_state()

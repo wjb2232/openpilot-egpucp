@@ -17,7 +17,7 @@ from collections import deque
 
 
 SOCKET_PATH = '/dev/shm/carrot-process-crash.sock'
-REPORT_DIR = '/data/carrot/process_crashes'
+REPORT_DIR = os.environ.get('PROCESS_CRASH_DIR', '/applog/op_logs/process_crashes')
 MAX_PENDING = 32
 MAX_REPORTS = 20
 MAX_TEXT = 256 * 1024

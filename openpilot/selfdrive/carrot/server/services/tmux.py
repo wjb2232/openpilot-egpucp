@@ -38,7 +38,7 @@ def bootstrap_shell() -> str:
   # looks and behaves like WinSCP/ssh, not like an empty dedicated session:
   #   1) print the device's own MOTD (exactly what pam_motd shows on ssh) by
   #      running /etc/update-motd.d, falling back to the cached /run/motd.dynamic,
-  #   2) start in /data/openpilot (where openpilot work happens),
+  #   2) start in /userdata/openpilot (where openpilot work happens),
   #   3) exec the real interactive login shell.
   motd = "( run-parts /etc/update-motd.d 2>/dev/null || cat /run/motd.dynamic 2>/dev/null )"
   carrot_command = shell_function_definition()

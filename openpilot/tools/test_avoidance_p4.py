@@ -81,5 +81,66 @@ ok("红绿计数为 0(unknown 单列)", r["counters"]["red_stops"] == 0 and r["c
 # 16. 优先级语义占位: aFloor 由调用链 min-only 并入(AEB>信号>小目标),本核只给 floor
 ok("floor 均为 min-only 标量", all(r.get("aFloor") is None or r["aFloor"] <= 0 for r in [r]))
 
+# 邻道灯色变化不得用未绑定的停止线启动制动或确认放行。
+d8 = SignalStopDecider(enabled=True)
+for color in ("red", "yellow", "green"):
+  r = d8.update(color, 0.99, 20.0, 25.0 / 3.6, False, T0)
+  ok(f"邻道 {color} + 20 m 停止线无减速度或放行确认",
+     r["aFloor"] is None and r["reason"] == "bind_fail_unknown_mrm", r)
+r = d8.update(None, 0.0, 20.0, 25.0 / 3.6, True, T0 + 0.1)
+ok("邻道候选消失不触发本车道灯灭制动", r["aFloor"] is None and r["reason"] == "no_obs_hold", r)
+r = d8.update("red", 0.99, 20.0, 25.0 / 3.6, True, T0 + 0.2)
+ok("本车道红灯 + 20 m 停止线按原计算减速",
+   abs(r["aFloor"] + (25.0 / 3.6) ** 2 / 36.0) < 1e-9, r)
+
+d9 = SignalStopDecider(enabled=True)
+r = d9.update("red", 0.99, 1.5, 0.0, True, T0)
+ok("本车道红灯已停稳", r["state"] == "STOPPED", r)
+for color, now_s in ((None, T0 + 0.1), ("yellow", T0 + 0.2), ("green", T0 + 0.3)):
+  r = d9.update(color, 0.99, 20.0, 0.0, False, now_s)
+  ok(f"已停稳时失去绑定且灯色为 {color} 保持停车态",
+     r["state"] == "STOPPED" and r["aFloor"] is None, r)
+r = d9.update("yellow", 0.99, None, 0.0, True, T0 + 0.4)
+ok("已停稳时本车道黄灯缺停止线保持停车态",
+   r["state"] == "STOPPED" and r["reason"] == "stop_line_unavailable", r)
+for now_s in (T0 + 0.5, T0 + 0.6):
+  d9.update("green", 0.99, 1.5, 0.0, True, now_s)
+r = d9.update(None, 0.0, 1.5, 0.0, True, T0 + 0.7)
+ok("确认期间灯色丢失保持停车态", r["state"] == "STOPPED", r)
+r = d9.update("green", 0.99, 1.5, 0.0, True, T0 + 1.0)
+ok("重获首帧绿灯重新计时", r["state"] == "STOPPED" and r["reason"] == "green_counting", r)
+d9.update("green", 0.99, 1.5, 0.0, True, T0 + 1.1)
+r = d9.update("green", 0.99, 1.5, 0.0, True, T0 + 1.35)
+ok("重新确认绿灯后放行", r["state"] == "PROCEED" and r["reason"] == "green_3f_hold_go", r)
+
+for distance in (float("nan"), float("inf"), float("-inf"), -1.0):
+  decider = SignalStopDecider(enabled=True)
+  r = decider.update("red", 0.99, distance, 8.0, True, T0)
+  ok(f"非法停止线距离 {distance} 不产生制动", r["aFloor"] is None, r)
+
+decider = SignalStopDecider(enabled=True)
+decider.update("red", 0.99, 1.5, 0.0, True, T0, signal_id=7, frame_stamp=1)
+decider.update("green", 0.99, 1.5, 0.0, True, T0 + 0.1, signal_id=7, frame_stamp=2)
+r = decider.update("green", 0.99, 1.5, 0.0, True, T0 + 0.3, signal_id=7, frame_stamp=2)
+ok("重复绿灯帧只计一次", r["state"] == "STOPPED" and decider.green_n == 1, r)
+r = decider.update("green", 0.99, 1.5, 0.0, True, T0 + 0.5, signal_id=7, frame_stamp=1)
+ok("乱序绿灯帧不累计", r["state"] == "STOPPED" and decider.green_n == 1, r)
+r = decider.update("green", 0.99, 1.5, 0.0, True, T0 + 0.6, signal_id=7, frame_stamp=3)
+ok("两帧不同绿灯保持停车", r["state"] == "STOPPED", r)
+r = decider.update("green", 0.99, 1.5, 0.0, True, T0 + 0.7, signal_id=8, frame_stamp=4)
+ok("灯组切换重新累积且保持停车", r["state"] == "STOPPED" and decider.green_n == 1, r)
+decider.update("green", 0.99, 1.5, 0.0, True, T0 + 0.85, signal_id=8, frame_stamp=5)
+r = decider.update("green", 0.99, 1.5, 0.0, True, T0 + 1.05, signal_id=8, frame_stamp=6)
+ok("同一灯组三帧并满足时长才解除停车态", r["state"] == "PROCEED", r)
+
+decider = SignalStopDecider(enabled=True)
+decider.update("red", 0.99, 1.5, 0.0, True, T0, signal_id=7, frame_stamp=1)
+for i in (2, 3, 4):
+  decider.update("green", 0.99, 1.5, 0.0, True, T0 + i * 0.05, signal_id=7, frame_stamp=i)
+r = decider.update("green", 0.99, 1.5, 0.0, True, T0 + 0.5, signal_id=7, frame_stamp=4)
+ok("三帧来得过快时重复帧不能补足保持时间", r["state"] == "STOPPED", r)
+r = decider.update("green", 0.99, 1.5, 0.0, True, T0 + 0.55, signal_id=7, frame_stamp=5)
+ok("保持时间满足且收到新帧后放行", r["state"] == "PROCEED", r)
+
 print("\n%d PASS / %d FAIL" % (PASS, len(FAIL)))
 sys.exit(1 if FAIL else 0)

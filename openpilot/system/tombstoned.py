@@ -17,7 +17,7 @@ from openpilot.system.version import get_build_metadata
 MAX_SIZE = 1_000_000 * 100  # allow up to 100M
 MAX_TOMBSTONE_FN_LEN = 62  # 85 - 23 ("<dongle id>/crash/")
 
-TOMBSTONE_DIR = "/data/tombstones/"
+TOMBSTONE_DIR = "/userdata/tombstones/"
 APPORT_DIR = "/var/crash/"
 
 
@@ -84,7 +84,7 @@ def report_tombstone_apport(fn):
 
       if "ExecutablePath" in line:
         path = line.strip().split(': ')[-1]
-        path = path.replace('/data/openpilot/', '')
+        path = path.replace('/userdata/openpilot/', '')
         message += path
       elif "Signal" in line:
         message += " - " + line.strip()

@@ -109,7 +109,7 @@ def iou_match(a, b):
 
 def main(argv=None):
   ap = argparse.ArgumentParser()
-  ap.add_argument("--plan", default="/data/trt_build/yolo11n_gpu_fp16.plan")
+  ap.add_argument("--plan", default="/userdata/trt_build/yolo11n_gpu_fp16.plan")
   ap.add_argument("--hz", type=float, default=20.0)
   args, _ = ap.parse_known_args(argv if argv is not None else sys.argv[1:])
 
@@ -242,7 +242,7 @@ def main(argv=None):
     live.sort(key=lambda t: -t.conf)
     live = live[:32]
 
-    msg = messaging.new_message("smallObjectTracks")
+    msg = messaging.new_message("smallObjectTracks", valid=True, logMonoTime=now_ns)
     st = msg.smallObjectTracks
     st.frameId = getattr(buf, "frame_id", 0) or 0
     st.modelLatencyMs = 8.0

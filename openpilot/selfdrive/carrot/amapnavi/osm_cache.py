@@ -26,12 +26,12 @@ import urllib.request
 TILE_URL = 'https://map-data.pfeifer.dev/offline/{lat}/{lon}.tar.gz'
 REGIONS_URL = 'https://raw.githubusercontent.com/pfeiferj/openpilot-mapd/main/nation_bounding_boxes.json'
 GROUP_DEGREES = 2
-CACHE_DIR = '/data/carrot/state/osm_offline'
-STATE_PATH = '/data/carrot/state/osm_download.json'
+CACHE_DIR = '/userdata/carrot/state/osm_offline'
+STATE_PATH = '/userdata/carrot/state/osm_download.json'
 MANIFEST_NAME = 'manifest.json'
 MAX_TILES_PER_DOWNLOAD = 800  # 放开全国下载（中国约 576 个 2° 分片）
 MAX_TILE_BYTES = 256 * 1024 * 1024
-MIN_FREE_BYTES = 300 * 1024 * 1024  # 下载过程中始终给 /data 留出余量
+MIN_FREE_BYTES = 300 * 1024 * 1024  # 下载过程中始终给 /userdata 留出余量
 
 # (key, 名称, min_lon, min_lat, max_lon, max_lat)
 CITY_REGIONS = [

@@ -276,7 +276,7 @@ function renderUIText() {
   setText("sysCmdHelp", getUIText("sys_cmd_help", "Allowed: pull, status, branch, log, git ..., df, free, uptime"));
   setText("outputTitle", getUIText("section_output", "Output"));
   setText("terminalTitle", s.terminal);
-  setText("terminalSessionMeta", "/data/openpilot");
+  setText("terminalSessionMeta", "/userdata/openpilot");
   setText("btnTerminalCtrlC", s.terminal_ctrl_c);
   setText("btnTerminalClear", s.terminal_clear);
   setText("btnTerminalReconnect", s.terminal_reconnect);

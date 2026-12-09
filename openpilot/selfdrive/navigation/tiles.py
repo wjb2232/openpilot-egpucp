@@ -19,7 +19,7 @@ HEADER_LENGTH = 127
 
 class RemoteTiles:
   def __init__(self):
-    self.cache = Path(Paths.comma_home() if PC else '/data') / 'navigation' / 'tiles'
+    self.cache = Path(Paths.comma_home() if PC else '/userdata') / 'navigation' / 'tiles'
     self.cache.mkdir(parents=True, exist_ok=True, mode=0o700)
     self.session = requests.Session()
     self.api = Api(Params().get('DongleId'))

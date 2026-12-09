@@ -15,7 +15,7 @@ def get_arg_parser():
 
   parser.add_argument("route", type=(lambda x: x.replace("#", "|")), nargs="?",
                       help="The route whose messages will be published.")
-  parser.add_argument("--out_path", nargs='?', default='/data/ubloxRaw.stream',
+  parser.add_argument("--out_path", nargs='?', default='/userdata/ubloxRaw.stream',
                       help="Output pickle file path")
   return parser
 

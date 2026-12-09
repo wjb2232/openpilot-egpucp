@@ -21,7 +21,7 @@ from openpilot.selfdrive.carrot.sensing.signal_decider import SignalStopDecider
 
 HB_PATH = "/tmp/avoidanced.json"
 TL_JSON = "/tmp/tl_detd.json"
-PERIOD_S = 0.05
+MAX_INPUT_AGE_NS = 300_000_000
 
 
 def read_tl_state():
@@ -38,6 +38,31 @@ def read_tl_state():
     return None, 0.0
 
 
+def publish_state(pm, service, stamp, v_ego_kmh, max_tier, mono, targets):
+  msg = messaging.new_message(service, valid=True, logMonoTime=stamp)
+  st = getattr(msg, service)
+  st.vEgoKmh = v_ego_kmh
+  st.activeTier = max_tier
+  st.monoProfile = mono
+  lst = st.init("targets", len(targets))
+  for j, r in enumerate(targets):
+    lst[j].trackId = r["trackId"]
+    lst[j].tier = r["tier"]
+    lst[j].cls = r["cls"]
+    lst[j].clsRaw = r["clsRaw"]
+    lst[j].dM = r["dM"]
+    lst[j].ttcS = -1.0 if r["ttcS"] is None else float(r["ttcS"])
+    lst[j].tauPotS = -1.0 if r["tauPotS"] is None else float(r["tauPotS"])
+    lst[j].vRel = r["vRel"]
+    lst[j].hEstM = r["hEst"]
+    lst[j].envelopeKmh = r["envelopeKmh"]
+  pm.send(service, msg)
+
+
+def inputs_fresh(now_ns, *messages):
+  return all(m is not None and m.valid and 0 <= now_ns - m.logMonoTime <= MAX_INPUT_AGE_NS for m in messages)
+
+
 def main(argv=None):
   ap = argparse.ArgumentParser()
   ap.add_argument("--mono", type=int, default=1, help="1=单目车型(45 档/3.2s,D1)")
@@ -45,33 +70,51 @@ def main(argv=None):
   args, _ = ap.parse_known_args(argv if argv is not None else sys.argv[1:])
 
   dec = AvoidanceDecider(mono_profile=bool(args.mono))
+  byd_dec = AvoidanceDecider(mono_profile=bool(args.mono), confirm_release=True)
   shadow = AvoidanceShadow(mono_profile=bool(args.mono))
   lateral = LateralAvoidance()
   signal = SignalStopDecider(enabled=False)
   params = Params()
-  sub = messaging.sub_sock("smallObjectTracks", timeout=100, conflate=True)
+  poller = messaging.Poller()
+  for service in ("smallObjectTracks", "bydSmallObjectTracks"):
+    messaging.sub_sock(service, poller=poller, conflate=True)
   cs_sock = messaging.sub_sock("carState", timeout=100, conflate=True)
-  pm = messaging.PubMaster(["avoidanceState"])
+  pm = messaging.PubMaster(["avoidanceState", "bydAvoidanceState"])
   hb_t = 0.0
   t0 = time.monotonic()
   last_t = t0
   km = 0.0
   n_pub = 0
   last = None
+  csm = None
   print("avoidanced: mono=%d up" % args.mono)
   while True:
-    ts = messaging.recv_sock(sub, wait=True)
-    if ts is None:
-      time.sleep(0.005)
+    received = {}
+    for sock in poller.poll(100):
+      message = messaging.recv_one_or_none(sock)
+      if message is not None:
+        received[message.which()] = message
+    if not received:
       continue
-    vEgo = 0.0
-    csm = messaging.recv_sock(cs_sock)
-    if csm is not None:
-      try:
-        vEgo = float(csm.carState.vEgo) * 3.6
-      except Exception:
-        vEgo = 0.0
+    new_car_state = messaging.recv_one_or_none(cs_sock)
+    if new_car_state is not None:
+      csm = new_car_state
     now_ns = time.monotonic_ns()
+    byd = received.get("bydSmallObjectTracks")
+    if byd is not None:
+      if inputs_fresh(now_ns, byd, csm):
+        speed = csm.carState.vEgo * 3.6
+        targets, tier, _ = byd_dec.decide(byd.bydSmallObjectTracks.tracks, speed, now_ns)
+        publish_state(pm, "bydAvoidanceState", min(byd.logMonoTime, csm.logMonoTime), speed, tier, bool(args.mono), targets)
+      else:
+        pm.send("bydAvoidanceState", messaging.new_message("bydAvoidanceState", valid=False))
+    ts = received.get("smallObjectTracks")
+    if ts is None or not params.get_bool("AvoidanceEnabled"):
+      continue
+    if not inputs_fresh(now_ns, ts, csm):
+      pm.send("avoidanceState", messaging.new_message("avoidanceState", valid=False))
+      continue
+    vEgo = csm.carState.vEgo * 3.6
     now = time.monotonic()
     km += (vEgo / 3.6) * max(0.0, min(0.5, now - last_t))
     last_t = now
@@ -102,24 +145,7 @@ def main(argv=None):
                         vEgo / 3.6, False, now) if sig_on else \
       {"state": "PROCEED", "reason": "disabled", "aFloor": None, "aim": None,
        "counters": signal.counters}
-    msg = messaging.new_message("avoidanceState")
-    st = msg.avoidanceState
-    st.vEgoKmh = vEgo
-    st.activeTier = max_tier
-    st.monoProfile = bool(args.mono)
-    lst = st.init("targets", len(out))
-    for j, r in enumerate(out):
-      lst[j].trackId = r["trackId"]
-      lst[j].tier = r["tier"]
-      lst[j].cls = r["cls"]
-      lst[j].clsRaw = r["clsRaw"]
-      lst[j].dM = r["dM"]
-      lst[j].ttcS = -1.0 if r["ttcS"] is None else float(r["ttcS"])
-      lst[j].tauPotS = -1.0 if r["tauPotS"] is None else float(r["tauPotS"])
-      lst[j].vRel = r["vRel"]
-      lst[j].hEstM = r["hEst"]
-      lst[j].envelopeKmh = r["envelopeKmh"]
-    pm.send("avoidanceState", msg)
+    publish_state(pm, "avoidanceState", min(ts.logMonoTime, csm.logMonoTime), vEgo, max_tier, bool(args.mono), out)
     n_pub += 1
     last = (len(out), max_tier, tier_name)
     if now - hb_t >= args.hb_every:
@@ -144,10 +170,6 @@ def main(argv=None):
                                    "tl": tl_t, "counters": sig["counters"]}}, f)
       except Exception:
         pass
-    target = t0 + n_pub * PERIOD_S
-    sl = target - time.monotonic()
-    if sl > 0:
-      time.sleep(sl)
 
 
 if __name__ == "__main__":

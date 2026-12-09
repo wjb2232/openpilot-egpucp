@@ -13,6 +13,7 @@ from . import (
   egpu_model_select,
   intro,
   mapbox_tokens,
+  native_ui,
   navigation,
   params,
   screenrecord,
@@ -46,6 +47,7 @@ def register_all(app: web.Application) -> None:
   intro.register(app)
   carrot_navi.register(app)
   stream.register(app)
+  native_ui.register(app)
   support_terminal.register(app)
   ws.register(app)
   settings.register(app)

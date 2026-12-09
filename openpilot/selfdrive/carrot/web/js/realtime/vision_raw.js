@@ -58,10 +58,12 @@ const ROAD_FRAME_HISTORY_LIMIT = 96;
 const RTP_FRAME_HISTORY = new Map();
 const RTP_FRAME_HISTORY_LIMIT = 96;
 let PRESENTED_VIDEO_FRAME_ID = null;
+let PRESENTED_WIDE_FRAME = null;
 let LAST_PRESENTED_RTP_TIMESTAMP = null;
 
 function publishPresentedFrame(detail = {}) {
-  const frame = presentedRoadFrame(PRESENTED_VIDEO_FRAME_ID);
+  const frame = detail.source === "live" && window.CarrotVisionRtc?.getCamera?.() === "wideRoad"
+    ? PRESENTED_WIDE_FRAME : presentedRoadFrame(PRESENTED_VIDEO_FRAME_ID);
   return window.DriveVisionPresentedFrames?.publish?.({
     ...detail,
     frameId: Number.isFinite(PRESENTED_VIDEO_FRAME_ID) ? PRESENTED_VIDEO_FRAME_ID : null,
@@ -88,10 +90,15 @@ function rememberModelFrame(model) {
 }
 
 function notePresentedVideoFrame(metadata) {
-  const rawRtpTimestamp = Number(metadata?.rtpTimestamp);
+  const camera = window.CarrotVisionRtc?.getCamera?.() || "road";
+  if (camera === "driver") return;
+  const rawRtpTimestamp = metadata?.rtpTimestamp;
   const rtpTimestamp = Number.isFinite(rawRtpTimestamp) ? (rawRtpTimestamp >>> 0) : null;
   LAST_PRESENTED_RTP_TIMESTAMP = rtpTimestamp;
-  if (rtpTimestamp != null && RTP_FRAME_HISTORY.has(rtpTimestamp)) {
+  if (camera === "wideRoad") {
+    PRESENTED_WIDE_FRAME = RTP_FRAME_HISTORY.get(rtpTimestamp) ?? null;
+    PRESENTED_VIDEO_FRAME_ID = PRESENTED_WIDE_FRAME?.frameId ?? null;
+  } else if (rtpTimestamp != null && RTP_FRAME_HISTORY.has(rtpTimestamp)) {
     PRESENTED_VIDEO_FRAME_ID = RTP_FRAME_HISTORY.get(rtpTimestamp);
   } else {
     // requestVideoFrameCallback.rtpTimestamp is optional. mediaTime remains a
@@ -150,25 +157,42 @@ function noteReplayPresentedFrame(metadata = {}) {
   return publishPresentedFrame({ source: "replay", metadata });
 }
 
-function noteRtpFrameMapping(rtpTimestampValue, frameIdValue) {
+function noteRtpFrameMapping(rtpTimestampValue, frameIdValue, timestampEof) {
+  const camera = window.CarrotVisionRtc?.getCamera?.() || "road";
+  const wide = camera === "wideRoad";
+  if (camera === "driver" || (wide && !(Number.isSafeInteger(timestampEof) && timestampEof > 0))) return;
   const rtpTimestamp = Number(rtpTimestampValue);
   const frameId = Number(frameIdValue);
   if (!Number.isFinite(rtpTimestamp) || !Number.isFinite(frameId)) return;
 
   const normalizedTimestamp = rtpTimestamp >>> 0;
-  RTP_FRAME_HISTORY.set(normalizedTimestamp, frameId >>> 0);
+  const mapping = wide ? Object.freeze({ frameId: frameId >>> 0, timestampEof, confidence: "exact-frame" }) : frameId >>> 0;
+  RTP_FRAME_HISTORY.set(normalizedTimestamp, mapping);
   while (RTP_FRAME_HISTORY.size > RTP_FRAME_HISTORY_LIMIT) {
     RTP_FRAME_HISTORY.delete(RTP_FRAME_HISTORY.keys().next().value);
   }
 
   if (LAST_PRESENTED_RTP_TIMESTAMP === normalizedTimestamp) {
+    if (wide) PRESENTED_WIDE_FRAME = mapping;
     PRESENTED_VIDEO_FRAME_ID = frameId >>> 0;
     emitCarrotRenderRequest({ overlayDirty: true, hudDirty: false });
     publishPresentedFrame({ source: "live", reason: "late-rtp-mapping" });
   }
 }
 
-function selectSynchronizedModel() {
+function selectSynchronizedModel(camera = "road") {
+  if (camera === "wideRoad") {
+    if (!PRESENTED_WIDE_FRAME) return null;
+    const { frameId, timestampEof } = PRESENTED_WIDE_FRAME;
+    for (let index = MODEL_FRAME_HISTORY.length - 1; index >= 0; index -= 1) {
+      const model = MODEL_FRAME_HISTORY[index];
+      const gap = frameId - model.wideFrameId;
+      const age = timestampEof - model.wideTimestampEof;
+      if (model.wideTimestampEof > 0 && gap >= 0 && gap <= 2 && age >= 0 && age <= 80_000_000
+          && (gap === 0) === (age === 0)) return model;
+    }
+    return null;
+  }
   if (!MODEL_FRAME_HISTORY.length) return RAW_OVERLAY_STATE?.modelV2 || null;
   if (!Number.isFinite(PRESENTED_VIDEO_FRAME_ID)) {
     return MODEL_FRAME_HISTORY[MODEL_FRAME_HISTORY.length - 1];
@@ -190,6 +214,7 @@ function resetFrameSynchronization() {
   MODEL_FRAME_HISTORY.length = 0;
   ROAD_FRAME_HISTORY.length = 0;
   RTP_FRAME_HISTORY.clear();
+  PRESENTED_WIDE_FRAME = null;
   PRESENTED_VIDEO_FRAME_ID = null;
   LAST_PRESENTED_RTP_TIMESTAMP = null;
 }
@@ -201,6 +226,7 @@ window.CarrotVisionFrameSync = {
   subscribePresented: subscribePresentedFrame,
   reset: resetFrameSynchronization,
   selectModel: selectSynchronizedModel,
+  presentedWideFrame: () => PRESENTED_WIDE_FRAME,
   status() {
     return Object.freeze({
       presentedVideoFrameId: PRESENTED_VIDEO_FRAME_ID,

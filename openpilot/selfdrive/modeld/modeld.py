@@ -360,7 +360,9 @@ def main(demo=False):
   USBGPU = (_present or use_trt_big) and _compiled and not _startup_failed
   cloudlog.warning(f"usbgpu present: {_present}, compiled: {_compiled}, startup_failed: {_startup_failed}, requested: {USBGPU}, internal_plan: {use_trt_big}")
   params.put_bool("UsbGpuPresent", _present)
-  if _present or _compiled:
+  if _present or usbgpu_pkl_path is not None:
+    # 只认真实 USB eGPU(在线或已有 eGPU 编译产物); 内部 TRT 大模型不算 eGPU。
+    # 否则无 /userdata 的平台会误触发外部模型投递，UI 一直显示"需要检查"。
     params.put_bool("UsbGpuHardwareSeen", True)
   params.put_bool("UsbGpuCompiled", _compiled)
   params.put_bool("UsbGpuLoading", USBGPU)
@@ -753,6 +755,15 @@ def main(demo=False):
       fill_model_msg(modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
                      frame_drop_ratio, meta_main.timestamp_eof, model_execution_time, live_calib_seen)
+
+      wide_meta = None
+      if main_wide_camera:
+        wide_meta = meta_main
+      elif use_extra_client and any('big' in name for name in bufs):
+        wide_meta = meta_extra
+      if wide_meta is not None:
+        modelv2_send.modelV2.wideFrameId = wide_meta.frame_id
+        modelv2_send.modelV2.wideTimestampEof = wide_meta.timestamp_eof
 
       desire_state = modelv2_send.modelV2.meta.desireState
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]

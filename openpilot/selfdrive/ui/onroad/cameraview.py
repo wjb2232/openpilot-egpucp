@@ -1,4 +1,5 @@
 import platform
+import time
 import numpy as np
 import pyray as rl
 
@@ -85,6 +86,8 @@ class CameraView(Widget):
     self._texture1_loc: int = rl.get_shader_location(self.shader, "texture1") if not TICI else -1
 
     self.frame: VisionBuf | None = None
+    self.frame_rect: rl.Rectangle | None = None
+    self.frame_received_at = 0.0
     self.texture_y: rl.Texture | None = None
     self.texture_uv: rl.Texture | None = None
 
@@ -180,6 +183,7 @@ class CameraView(Widget):
     ])
 
   def _render(self, rect: rl.Rectangle):
+    self.frame_rect = None
     if self._switching:
       self._handle_switch()
 
@@ -192,6 +196,7 @@ class CameraView(Widget):
     if buffer:
       self._texture_needs_update = True
       self.frame = buffer
+      self.frame_received_at = time.monotonic()
     elif not self.client.is_connected():
       # ensure we clear the displayed frame when the connection is lost
       self.frame = None
@@ -218,6 +223,7 @@ class CameraView(Widget):
     y_offset += transform[1, 2] * rect.height / 2
 
     dst_rect = rl.Rectangle(x_offset, y_offset, scale_x, scale_y)
+    self.frame_rect = dst_rect
 
     # Render with appropriate method
     if TICI:
@@ -313,6 +319,7 @@ class CameraView(Widget):
     target_frame = self._target_client.recv(timeout_ms=0)
     if target_frame:
       self.frame = target_frame  # Update current frame to target frame
+      self.frame_received_at = time.monotonic()
       self._complete_switch()
 
   def _complete_switch(self) -> None:

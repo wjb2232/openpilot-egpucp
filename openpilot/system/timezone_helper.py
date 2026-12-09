@@ -8,7 +8,7 @@ GPS는 UTC(절대시각)만 주므로, 화면에 "그 나라의 로컬 시각"�
   2) wifi  - 인터넷(IP 기반 지오로케이션)으로 받은 타임존
   3) gps   - GPS 경도 기반 근사 (오프라인 최후 수단, DST 미반영)
 
-해석된 타임존은 /data/etc/localtime(시스템이 읽는 경로) 심볼릭링크로 적용하고,
+해석된 타임존은 /userdata/etc/localtime(시스템이 읽는 경로) 심볼릭링크로 적용하고,
 이름/출처를 Params에 기록한다. 한 번 기록되면 오프라인 재부팅에도 유지된다.
 낮은 우선순위 출처(gps)는 높은 출처(app/wifi)가 설정한 값을 덮어쓰지 않는다.
 """
@@ -20,7 +20,7 @@ import urllib.request
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 
-LOCALTIME_PATH = "/data/etc/localtime"
+LOCALTIME_PATH = os.environ.get("LOCALTIME_PATH", "/userdata/etc/localtime")
 ZONEINFO_DIR = "/usr/share/zoneinfo"
 
 # 숫자가 클수록 더 신뢰. ""(미설정)은 0.
@@ -53,11 +53,17 @@ def apply_timezone(tz: str, source: str, params: Params | None = None) -> bool:
   if not already:
     try:
       os.makedirs(os.path.dirname(LOCALTIME_PATH), exist_ok=True)
-      subprocess.run(["sudo", "rm", "-f", LOCALTIME_PATH], check=True)
-      subprocess.run(["sudo", "ln", "-s", target, LOCALTIME_PATH], check=True)
-    except subprocess.CalledProcessError:
-      cloudlog.exception("timezone: failed to set /data/etc/localtime")
-      return False
+      # 目标目录可写时直接操作, 避免 sudo 交互式密码提示把调用线程挂住
+      if os.path.lexists(LOCALTIME_PATH):
+        os.remove(LOCALTIME_PATH)
+      os.symlink(target, LOCALTIME_PATH)
+    except OSError:
+      try:
+        subprocess.run(["sudo", "-n", "rm", "-f", LOCALTIME_PATH], check=True)
+        subprocess.run(["sudo", "-n", "ln", "-s", target, LOCALTIME_PATH], check=True)
+      except (subprocess.CalledProcessError, OSError):
+        cloudlog.exception("timezone: failed to set /userdata/etc/localtime")
+        return False
 
   params.put("TimezoneName", tz)
   params.put("TimezoneSource", source)

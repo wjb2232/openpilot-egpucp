@@ -75,7 +75,7 @@ function op_get_openpilot_dir() {
 
   # Fallback to hardcoded directories if not found
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null && pwd)"
-  for dir in "$(readlink -f "$SCRIPT_DIR/../..")" "$HOME/openpilot" "/data/openpilot"; do
+  for dir in "$(readlink -f "$SCRIPT_DIR/../..")" "$HOME/openpilot" "/userdata/openpilot"; do
     if [[ -f "$dir/launch_openpilot.sh" ]]; then
       OPENPILOT_ROOT="$dir"
       return 0
@@ -390,6 +390,68 @@ function op_trt() {
   op_run_command bash "$OPENPILOT_ROOT/scripts/usbgpu/deploy_stack.sh" "$@"
 }
 
+function op_download_990cp() (
+  local tag=990cp-deps-v1
+  local manifest_url="https://github.com/wjb2232/openpilot-egpucp/releases/download/$tag/$tag.txt"
+  local manifest_sha=7550d3161abd654165f2c4a2eafbdb58a4ae9242587de9635c2a9a7bad225608
+  local dest=${1:-./990cp-deps} tmp digest name url target checksum
+  local -a sha=(sha256sum)
+
+  if (( $# > 1 )) || [[ ${1:-} = -* ]]; then
+    echo 'Usage: op download-990cp [output-directory]' >&2
+    return 2
+  fi
+  if [[ -n "$DRY" ]]; then
+    printf 'Download and verify %s into %s\n' "$manifest_url" "$dest"
+    return
+  fi
+
+  if ! command -v sha256sum >/dev/null; then
+    sha=(shasum -a 256)
+  fi
+  mkdir -p -- "$dest"
+  tmp=$(mktemp -d "$dest/.990cp-download.XXXXXXXX")
+  trap 'rm -rf -- "$tmp"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  function download_990cp_file() {
+    local digest=$1 url=$2 name=$3 checksum
+    if ! curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+      --connect-timeout 15 --max-time 600 --retry 2 --output "$tmp/$name" "$url"; then
+      printf 'Download failed: %s\n' "$name" >&2
+      return 1
+    fi
+    checksum=$("${sha[@]}" < "$tmp/$name")
+    if [[ ${checksum%% *} != "$digest" ]]; then
+      printf 'SHA256 mismatch: %s\n' "$name" >&2
+      return 1
+    fi
+  }
+
+  download_990cp_file "$manifest_sha" "$manifest_url" "$tag.txt"
+  while read -r digest name url; do
+    if [[ "$name" == py312.tgz ]]; then
+      target="$dest/$name"
+    else
+      mkdir -p -- "$dest/wheelhouse"
+      target="$dest/wheelhouse/$name"
+    fi
+    if [[ -f "$target" && ! -L "$target" ]]; then
+      checksum=$("${sha[@]}" < "$target")
+      [[ ${checksum%% *} != "$digest" ]] || continue
+    fi
+    if [[ -d "$target" ]]; then
+      printf 'Expected a file, found a directory: %s\n' "$target" >&2
+      return 1
+    fi
+    download_990cp_file "$digest" "$url" "$name"
+    mv -f -- "$tmp/$name" "$target"
+  done < "$tmp/$tag.txt"
+  mv -f -- "$tmp/$tag.txt" "$dest/$tag.txt"
+  printf 'Verified BYD 990CP dependencies: %s\n' "$dest"
+)
+
 function op_default() {
   echo "An openpilot helper"
   echo ""
@@ -406,6 +468,7 @@ function op_default() {
   echo -e "  ${BOLD}esim${NC}         Manage eSIM profiles on your comma device"
   echo -e "  ${BOLD}venv${NC}         Activate the python virtual environment"
   echo -e "  ${BOLD}setup${NC}        Install openpilot dependencies"
+  echo -e "  ${BOLD}download-990cp${NC} [output-directory]  Download and verify BYD 990CP bench dependencies"
   echo -e "  ${BOLD}build${NC}        Run the openpilot build system in the current working directory"
   echo -e "  ${BOLD}install${NC}      Install the 'op' tool system wide"
   echo -e "  ${BOLD}switch${NC}       Switch to a different git branch with a clean slate (nukes any changes)"
@@ -466,6 +529,7 @@ function _op() {
     check )         shift 1; op_check "$@" ;;
     esim )          shift 1; op_esim "$@" ;;
     setup )         shift 1; op_setup "$@" ;;
+    download-990cp ) shift 1; op_download_990cp "$@" ;;
     build )         shift 1; op_build "$@" ;;
     juggle )        shift 1; op_juggle "$@" ;;
     cabana )        shift 1; op_cabana "$@" ;;

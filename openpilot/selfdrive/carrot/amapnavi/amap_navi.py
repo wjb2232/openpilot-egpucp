@@ -147,7 +147,7 @@ class AmapNaviServ:
     # _data_deal_thread 吞掉后，这一帧后面的实线判定/距离汇总等都会被跳过）。
     self.stock_front_blind = StockFrontBlindMonitor(params=self.params)
 
-    # 实测数据日志（/data/amapnavi_debug/）。开关由 LogDebugData 控制，
+    # 实测数据日志（/userdata/amapnavi_debug/）。开关由 LogDebugData 控制，
     # 写盘失败只打印、绝不抛异常影响主循环。
     self.debug_logger = DebugLogger(enabled=False)
 

@@ -1,0 +1,20 @@
+[Unit]
+Description=Save paired D9 front camera clips around openpilot events
+RequiresMountsFor=/userdata/openpilot /userdata/media
+After=openpilot.service openpilot-byd-camerad.service
+PartOf=openpilot.service
+
+[Service]
+User=nvidia
+WorkingDirectory=/userdata/openpilot
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/userdata/openpilot:/userdata/openpilot/pydeps
+Environment=PARAMS_ROOT=/userdata/params
+ExecStart=/userdata/openpilot/.venv/bin/python3 -m openpilot.selfdrive.carrot.sensing.byd_front_clipd
+Nice=15
+CPUWeight=15
+UMask=0077
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=openpilot.service

@@ -8,6 +8,7 @@ import json
 
 from openpilot.selfdrive.carrot.amapnavi.config import unified_params
 from openpilot.selfdrive.carrot.amapnavi.shared_state import BLINKER_NONE, f1, f2
+from openpilot.selfdrive.carrot.amapnavi.transport import fallback_local_ipv4
 
 DISTANCE_FIELDS = ("lf_drel", "lb_drel", "rf_drel", "rb_drel",
                    "lf_xrel", "lb_xrel", "rf_xrel", "rb_xrel")
@@ -264,8 +265,14 @@ class NaviMessageBuilder:
 
   # ------------------------------------------------------------------ 广播
   def build_broadcast(self, port, device):
+    ip = self.local_ip_address
+    if not ip or ip == "0.0.0.0" or ip.startswith("127."):
+      # 出口兜底: 状态没刷到有效地址时绝不广播回环。否则手机 App 会显示
+      # 127.0.1.1 并去连回环地址, 表现为"已发现设备但永远连不上"。
+      ip = fallback_local_ipv4() or ip
+      self.local_ip_address = ip
     return json.dumps({
-      'ip': self.local_ip_address,
+      'ip': ip,
       'port': port,
       'device': device,
     })

@@ -2,7 +2,7 @@
 """Bounded Linux memory observation; never changes service or control settings.
 
 Run on the device, e.g. python3 capture_device_memory.py --seconds 7200
---output /data/carrot/diagnostics/memory.jsonl. Output is private diagnostic data.
+--output /userdata/carrot/diagnostics/memory.jsonl. Output is private diagnostic data.
 """
 import argparse
 import fcntl
@@ -129,9 +129,9 @@ def main():
         now = time.monotonic()
         mem = memory_fields(read("/proc/meminfo"))
         row = {"mono": now, "wall": time.time(), "boot": read("/proc/sys/kernel/random/boot_id").strip(), "mem_kib": mem}
-        row["flags"] = {key: read(Path("/data/params/d") / key).strip() for key in
+        row["flags"] = {key: read(Path("/userdata/params/d") / key).strip() for key in
                         ("IsOnroad", "ClusterHud", "ClusterHudConnected", "UsbGpuActive", "SignalAssistMode")}
-        row["flags"]["SignalShadowComparison"] = read("/data/signal-model-shadow/enabled").strip()
+        row["flags"]["SignalShadowComparison"] = read("/userdata/signal-model-shadow/enabled").strip()
         interval = 15 if mem.get("MemAvailable", 0) < mem.get("MemTotal", 0) * .09 else 60
         if now - last_detail >= interval:
           row["detail"] = detail()

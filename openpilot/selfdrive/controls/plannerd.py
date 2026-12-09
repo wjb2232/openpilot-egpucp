@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 import json
+import os
 import time
+from collections import deque
+from types import SimpleNamespace
 
 from openpilot.cereal import car
 from openpilot.common.params import Params
@@ -10,6 +13,7 @@ from openpilot.common.runtime_diagnostics import RuntimeDiagnostics
 from openpilot.selfdrive.controls.lib.ldw import LaneDepartureWarning
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.controls.lib.longitudinal_avoidance import AvoidanceExecutor
+from openpilot.selfdrive.controls.lib.avoidance_input import AvoidanceInput
 from openpilot.selfdrive.controls.lib.longitudinal_fast_radar import (
   FastRadarOverlay,
   RadarStateOverride,
@@ -18,6 +22,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_stopping_lead import Stopping
 from openpilot.selfdrive.controls.lib.lateral_planner import LateralPlanner
 import openpilot.cereal.messaging as messaging
 from openpilot.selfdrive.carrot.carrot_functions import CarrotPlanner
+from openpilot.selfdrive.carrot.sensing.byd_signal_planner import BydSignalPlanner
 from openpilot.selfdrive.carrot.radar import effective_radar_track_mode
 from openpilot.selfdrive.carrot.radar_motion.timing import front_radar_distance_delay_s
 
@@ -99,13 +104,22 @@ def main():
   # Hyundai's two inputs wake this serial loop independently; no MPC overlaps.
   sm = messaging.SubMaster(
     ['carControl', 'carState', 'controlsState', 'liveParameters', 'radarState',
-     'liveTracks', 'modelV2', 'selfdriveState', 'carrotMan', 'carrotNavi', 'livePose',
-     'avoidanceState'],
+     'liveTracks', 'modelV2', 'selfdriveState', 'carrotMan', 'carrotNavi', 'livePose'],
     poll=(['modelV2', 'liveTracks'] if live_tracks_longitudinal else 'modelV2'),
     ignore_avg_freq=['radarState'],
   )
   carrot = CarrotPlanner()
-  avoidance_exec = AvoidanceExecutor(mono_profile=True)   # P1: 台架单目档
+  # The OEM source uses the same planner path with the existing execution interlock.
+  # Keep OEM validation in shadow unless explicitly configured for control.
+  byd_control = os.environ.get("BYD_MFR_AVOIDANCE_CONTROL") == "1"
+  avoidance_input = AvoidanceInput("bydAvoidanceState" if byd_control else "avoidanceState")
+  avoidance_exec = AvoidanceExecutor(mono_profile=True)
+  avoidance_braking_stamp = 0
+  byd_input = avoidance_input if byd_control else AvoidanceInput("bydAvoidanceState")
+  byd_exec = avoidance_exec if byd_control else AvoidanceExecutor(mono_profile=True)
+  byd_braking_stamp = 0
+  byd_history = deque(maxlen=40)
+  byd_signals = BydSignalPlanner()
   lat_avoid = AvoidanceLateralOverlay()                   # 修订28: 横向绕行 → MPC 目标注入
   model_frame = 0
   last_longitudinal_trigger_mono_ns = 0
@@ -194,20 +208,59 @@ def main():
       planner_sm = RadarStateOverride(planner_sm, stopping_radar_state)
 
       longitudinal_planner.update(planner_sm, carrot)
-      # P1 避让执行(台架):tier→纵向 floor;总闸 AvoidanceExecEnabled 默认关,
-      # 陈旧/无效/告警档 恒等零扰动;min() 只加深不放松。
-      av_targets = sm['avoidanceState'].targets
-      av_fresh = sm.seen['avoidanceState'] and (time.monotonic() - sm.recv_time['avoidanceState']) <= AvoidanceExecutor.STALE_S
-      if len(av_targets) and av_fresh:
-        longitudinal_planner.output_a_target = avoidance_exec.apply(
-          longitudinal_planner.output_a_target, av_targets, sm['carState'].vEgo,
-          time.monotonic(), sm.logMonoTime['avoidanceState'],
-          enabled=params.get_bool("AvoidanceExecEnabled"),
-          engaged=sm['selfdriveState'].enabled)
+      car_state = sm['carState']
+      longitudinal_active = (
+        CP.openpilotLongitudinalControl and sm.all_checks(service_list=['carControl', 'carState', 'selfdriveState'])
+        and sm['carControl'].longActive and sm['selfdriveState'].enabled
+      )
+      avoidance_enabled = CP.openpilotLongitudinalControl and params.get_bool("AvoidanceExecEnabled")
+      moving = car_state.vEgo > CP.vEgoStopping and not (car_state.brakePressed or car_state.gasPressed)
+      base_acceleration = longitudinal_planner.output_a_target
+      if not byd_control:
+        candidate_plan = SimpleNamespace(output_a_target=base_acceleration,
+                                         output_v_target_now=longitudinal_planner.output_v_target_now,
+                                         output_should_stop=longitudinal_planner.output_should_stop,
+                                         coasting_target=longitudinal_planner.coasting_target)
+      now_ns, stamp, targets, valid, waited_ns = avoidance_input.read(
+        avoidance_braking_stamp, longitudinal_active and avoidance_enabled and moving)
+      avoidance_exec.apply_to_plan(
+        longitudinal_planner, targets, car_state, CP.vEgoStopping, now_ns / 1e9, stamp,
+        enabled=avoidance_enabled, engaged=longitudinal_active, hb=valid,
+      )
+      avoidance_braking_stamp = stamp if avoidance_exec.last['floor'] is not None else 0
+      if byd_control:
+        candidate_plan = longitudinal_planner
       else:
-        avoidance_exec.apply(longitudinal_planner.output_a_target, [],
-                              sm['carState'].vEgo, time.monotonic(), 0,
-                              enabled=False, engaged=False, hb=False)
+        # A private plan uses the same executor to produce comparable road logs.
+        now_ns, stamp, targets, valid, waited_ns = byd_input.read(byd_braking_stamp, False)
+        if valid or byd_braking_stamp or byd_exec.holding_stop:
+          byd_exec.apply_to_plan(candidate_plan, targets, car_state, CP.vEgoStopping, now_ns / 1e9, stamp,
+                                 enabled=CP.openpilotLongitudinalControl,
+                                 engaged=sm.valid['carState'] and sm.alive['carState'], hb=False)
+        else:
+          # No OEM publisher on other platforms.
+          byd_exec.last = {"floor": None, "reason": "no_input"}
+      candidate_braking = byd_exec.last['floor'] is not None
+      if valid or byd_braking_stamp:
+        byd_history.append({
+          "ns": now_ns, "input_ns": stamp, "frame": int(sm['modelV2'].frameId),
+          "base_a": float(base_acceleration), "candidate_a": float(candidate_plan.output_a_target),
+          "actual_a": float(longitudinal_planner.output_a_target), "v_ego": float(car_state.vEgo),
+          "long_active": longitudinal_active, "brake": bool(car_state.brakePressed), "gas": bool(car_state.gasPressed),
+          "targets": [(int(t.trackId), int(t.tier), float(t.dM)) for t in list(targets)[:8]],
+        })
+      if byd_braking_stamp and not candidate_braking and moving:
+        cloudlog.event("byd_avoidance_interrupted", monotonic_ns=now_ns, previous_ns=byd_braking_stamp,
+                       input_ns=stamp, input_valid=valid, reason=byd_exec.last['reason'], wait_ns=waited_ns,
+                       model_frame=int(sm['modelV2'].frameId), base_a=float(base_acceleration),
+                       candidate_a=float(candidate_plan.output_a_target), actual_a=float(longitudinal_planner.output_a_target),
+                       v_ego=float(car_state.vEgo), long_active=longitudinal_active, shadow=not byd_control,
+                       recent_plans=list(byd_history))
+      byd_braking_stamp = stamp if candidate_braking else 0
+      byd_signal = byd_signals.update(loop_start)
+      if byd_signal is not None:
+        cloudlog.event("byd_signal_planner", **byd_signal, model_frame=int(sm['modelV2'].frameId),
+                       actual_a=float(longitudinal_planner.output_a_target), long_active=longitudinal_active)
       planner_execution_time = time.monotonic() - planner_start
       longitudinal_planner.publish(
         planner_sm,

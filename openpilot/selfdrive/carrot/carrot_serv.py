@@ -1615,15 +1615,15 @@ class CarrotServ:
       epoch_time_offset = epoch_time_remote - epoch_time
       print(f"epoch_time_offset = {epoch_time_offset}")
       if abs(epoch_time_offset) > 60:
-        os.system(f"sudo timedatectl set-timezone {timezone_remote}")
+        os.system(f"sudo -n timedatectl set-timezone {timezone_remote}")
         formatted_time = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(epoch_time_remote))
         print(f"Setting system time to: {formatted_time}")
-        os.system(f'sudo date -s "{formatted_time}"')
+        os.system(f'sudo -n date -s "{formatted_time}"')
 
   def set_time(self, epoch_time, timezone):
     import datetime
     new_time = datetime.datetime.utcfromtimestamp(epoch_time)
-    localtime_path = "/data/etc/localtime"
+    localtime_path = os.environ.get("LOCALTIME_PATH", "/userdata/etc/localtime")
 
     no_timezone = False
     try:

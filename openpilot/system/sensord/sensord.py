@@ -3,7 +3,9 @@ import math
 import os
 import time
 import ctypes
+import fcntl
 import select
+import struct
 import threading
 
 import openpilot.cereal.messaging as messaging
@@ -135,6 +137,145 @@ def uart_imu_loop(port, baud, stop):
     cloudlog.warning("sensord: UART IMU stopped total_frames=%d" % frame_count)
 
 
+IMU_EVDEV_SCALE_DIR = "/sys/class/input/imu330ba-accel"
+EVDEV_EVENT = struct.Struct("<qqHHi")
+EVIOCSCLOCKID = 0x400445A0
+IMU_FRAME_CODES = (1, 2, 3, 4, 2, 3, 4, 2)
+EVDEV_ACCEL_DEFAULT = 4000000.0
+EVDEV_GYRO_DEFAULT = 64000.0
+
+
+def _read_scale(name, default):
+  try:
+    with open(name) as f:
+      return float(f.read().strip())
+  except Exception:
+    return default
+
+
+def evdev_imu_loop(path, stop):
+  from openpilot.cereal import log as cereallog
+  pm = messaging.PubMaster(["accelerometer", "gyroscope"])
+  accel_scale = _read_scale(IMU_EVDEV_SCALE_DIR + "/accel_scaling", EVDEV_ACCEL_DEFAULT)
+  gyro_scale = _read_scale(IMU_EVDEV_SCALE_DIR + "/gyro_scaling", EVDEV_GYRO_DEFAULT)
+  cloudlog.warning("sensord: evdev IMU %s accel_scale=%.0f gyro_scale=%.0f" % (path, accel_scale, gyro_scale))
+
+  try:
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+  except Exception as e:
+    cloudlog.exception("sensord: evdev open failed: %s" % e)
+    return
+
+  phc_fd = None
+  try:
+    phc_fd = os.open("/dev/ptp0", os.O_RDONLY | os.O_CLOEXEC)
+  except OSError:
+    cloudlog.warning("sensord: /dev/ptp0 unavailable")
+  try:
+    fcntl.ioctl(fd, EVIOCSCLOCKID, struct.pack("i", time.CLOCK_MONOTONIC))
+    monotonic_evdev = True
+  except OSError:
+    monotonic_evdev = False
+
+  # The BYD driver sends two MSC_TIMESTAMP words (PHC nanoseconds), followed
+  # by status, XYZ acceleration, XYZ angular velocity and sample sequence.
+  values = []
+  codes = []
+  timestamp_words = []
+  last_sample_ns = 0
+  hardware_frames = 0
+  frame_count = 0
+  gyro_k = math.pi / 180.0 / gyro_scale
+  g = 9.80665
+  try:
+    while not stop.is_set():
+      try:
+        data = os.read(fd, EVDEV_EVENT.size * 64)
+      except BlockingIOError:
+        time.sleep(0.001)
+        continue
+      except OSError:
+        cloudlog.exception("sensord: evdev read err")
+        break
+      now = time.monotonic_ns()
+      phc_offset = None
+      if phc_fd is not None:
+        try:
+          phc_now = time.clock_gettime_ns((~phc_fd << 3) | 3)
+          after = time.monotonic_ns()
+          if after - now <= 100_000:
+            phc_offset = (now + after) // 2 - phc_now
+        except OSError:
+          pass
+
+      for sec, usec, kind, code, value in EVDEV_EVENT.iter_unpack(data):
+        if (kind, code) == (0, 3):  # SYN_DROPPED
+          values.clear()
+          codes.clear()
+          timestamp_words.clear()
+          continue
+        if kind != 4:
+          continue
+        if code == 5:
+          if values or len(timestamp_words) == 2:
+            values.clear()
+            codes.clear()
+            timestamp_words.clear()
+          timestamp_words.append(value & 0xffffffff)
+          continue
+        if code == 1:
+          values.clear()
+          codes.clear()
+        if len(values) == len(IMU_FRAME_CODES):
+          continue
+        codes.append(code)
+        values.append(value)
+        if len(values) != len(IMU_FRAME_CODES):
+          continue
+        stamp = timestamp_words[:]
+        timestamp_words.clear()
+        if tuple(codes) != IMU_FRAME_CODES:
+          continue
+        _, ax, ay, az, gx, gy, gz, _ = values
+        values.clear()
+        codes.clear()
+        published = time.monotonic_ns()
+        event_ns = sec * 1_000_000_000 + usec * 1000
+        ts = event_ns if monotonic_evdev and 0 <= published - event_ns < 90_000_000 else published
+        if phc_offset is not None and len(stamp) == 2:
+          hardware_ns = ((stamp[0] << 32) | stamp[1]) + phc_offset
+          if 0 <= published - hardware_ns < 90_000_000 and abs(hardware_ns - ts) < 20_000_000:
+            ts = hardware_ns
+            hardware_frames += 1
+        if ts <= last_sample_ns:
+          continue
+        last_sample_ns = ts
+
+        amsg = messaging.new_message("accelerometer", valid=True, logMonoTime=published)
+        amsg.accelerometer.timestamp = ts
+        amsg.accelerometer.source = cereallog.SensorEventData.SensorSource.lsm6ds3
+        a = amsg.accelerometer.init("acceleration")
+        # 器件 Z 轴朝下: 取反后静止时 z ~= +9.8 m/s^2
+        a.v = [ax / accel_scale * g, ay / accel_scale * g, -az / accel_scale * g]
+        pm.send("accelerometer", amsg)
+
+        gmsg = messaging.new_message("gyroscope", valid=True, logMonoTime=published)
+        gmsg.gyroscope.timestamp = ts
+        gmsg.gyroscope.source = cereallog.SensorEventData.SensorSource.lsm6ds3
+        gg = gmsg.gyroscope.init("gyroUncalibrated")
+        gg.v = [gx * gyro_k, gy * gyro_k, -gz * gyro_k]
+        pm.send("gyroscope", gmsg)
+
+        frame_count += 1
+        if frame_count % 500 == 0:
+          cloudlog.info("sensord: evdev IMU frames=%d hardware_timestamps=%d" % (frame_count, hardware_frames))
+  finally:
+    if phc_fd is not None:
+      os.close(phc_fd)
+    os.close(fd)
+  cloudlog.warning("sensord: evdev IMU stopped total_frames=%d" % frame_count)
+
+
 def interrupt_loop(sensors, event):
     pm = messaging.PubMaster([s for _, s, i in sensors if i])
     fd = gpiochip_get_ro_value_fd("sensord", 0, 84)
@@ -190,6 +331,15 @@ def polling_loop(sensor, service, event):
 
 def main():
     config_realtime_process([1, ], 1)
+
+    evdev_path = os.environ.get("IMU_EVDEV_PATH", "").strip()
+    if evdev_path:
+        stop = threading.Event()
+        try:
+            evdev_imu_loop(evdev_path, stop)
+        except KeyboardInterrupt:
+            stop.set()
+        return
 
     uart_path = os.environ.get("IMU_UART_PATH", "").strip()
     if uart_path:

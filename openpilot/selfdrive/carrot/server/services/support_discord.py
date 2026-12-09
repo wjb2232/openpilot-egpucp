@@ -44,7 +44,7 @@ def support_discord_webhook_url() -> str:
 
 
 def _repo_dir() -> str:
-  return os.environ.get("CARROT_REPO_DIR", "/data/openpilot")
+  return os.environ.get("CARROT_REPO_DIR", "/userdata/openpilot")
 
 
 def _git_text(args: list[str], default: str = "unknown") -> str:

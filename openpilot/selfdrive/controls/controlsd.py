@@ -468,7 +468,9 @@ class Controls:
       self.update()
       CC, lac_log = self.state_control()
       self.publish(CC, lac_log)
-      rk.monitor_time()
+      # keep_time 而非 monitor_time: 后者只记账不节流, sm.update(0) 非阻塞时
+      # 主循环全速空转(实测 ~537Hz/48% 单核)。按设计节流到 100Hz。
+      rk.keep_time()
 
 
 def main():

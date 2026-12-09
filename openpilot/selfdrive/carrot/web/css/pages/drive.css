@@ -1070,6 +1070,70 @@ body[data-page="carrot"] #driveHudCard.driveHudCard--loading {
 .carrot-stage__controlBtn--record { order: 3; }
 .carrot-stage__controlBtn--replay-speed { order: 4; }
 
+.carrot-stage__cameraControl {
+  position: relative;
+  order: 0;
+}
+
+.carrot-stage__cameraMenu {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--carrot-stage-control-height) + 8px);
+  display: grid;
+  min-width: 120px;
+  padding: 6px;
+  gap: 4px;
+  border: 1px solid color-mix(in srgb, var(--md-primary) 36%, rgba(255, 255, 255, 0.16));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--md-surface-cont-h) 92%, transparent);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(18px);
+}
+
+.carrot-stage__cameraMenu[hidden] {
+  display: none;
+}
+
+.carrot-stage__cameraOption {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--md-on-surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.carrot-stage__cameraOption:hover,
+.carrot-stage__cameraOption:focus-visible {
+  background: color-mix(in srgb, var(--md-primary) 18%, transparent);
+  outline: none;
+}
+
+.carrot-stage:is([data-camera-switching], [data-overlay-camera="wideRoad"]:not([data-wide-overlay-ready]), [data-overlay-camera="driver"])
+  :is(#carrotPerformanceCanvas, #carrotOverlayCanvas, .carrot-ar__canvas),
+.carrot-stage[data-overlay-camera="wideRoad"] .carrot-ar__canvas,
+.carrot-stage[data-camera-switching] .carrot-stage__cameraOverlayHint {
+  visibility: hidden;
+}
+
+.carrot-stage__cameraOverlayHint {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  max-width: calc(100% - 24px);
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
 .carrot-stage__controlBtn--sound.is-active {
   border-color: color-mix(in srgb, #49dd82 72%, rgba(255, 255, 255, 0.22));
   background: color-mix(in srgb, #49dd82 18%, var(--md-surface-cont-h));

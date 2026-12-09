@@ -27,10 +27,10 @@ DEFAULT_SETTINGS_PATH = os.environ.get(
 # the reset/sync tools run and which wipes untracked files. The old location was
 # inside the repo (selfdrive/carrot/data) and got erased on every reset; files
 # there are migrated once by migrate_legacy_carrot_state().
-CARROT_DATA_DIR = os.environ.get("CARROT_DATA_DIR", "/data/carrot")
+CARROT_DATA_DIR = os.environ.get("CARROT_DATA_DIR", "/userdata/carrot")
 CARROT_STATE_DIR = os.path.join(CARROT_DATA_DIR, "state")
 # Pre-relocation in-repo path (what the old hardcoded CARROT_DATA_DIR pointed at).
-CARROT_LEGACY_STATE_DIR = "/data/openpilot/openpilot/selfdrive/carrot/data/state"
+CARROT_LEGACY_STATE_DIR = "/userdata/openpilot/openpilot/selfdrive/carrot/data/state"
 CARROT_GIT_STATE_PATH = os.path.join(CARROT_STATE_DIR, "git.json")
 CARROT_TOOL_JOBS_STATE_PATH = os.path.join(CARROT_STATE_DIR, "tool_jobs.json")
 CARROT_WEB_SETTINGS_PATH = os.path.join(CARROT_STATE_DIR, "web_settings.json")
@@ -42,17 +42,17 @@ CARROT_SETTING_UNIT_INDEX_PATH = os.path.join(CARROT_STATE_DIR, "setting_unit_in
 CARROT_FINGERPRINT_BASELINE_PATH = os.path.join(CARROT_STATE_DIR, "fingerprint_baseline.json")
 
 # Dashcam
-DASHCAM_ROOT = "/data/media/0/realdata"
+DASHCAM_ROOT = os.environ.get("LOG_ROOT", "/userdata/media/0/realdata")
 DASHCAM_CACHE_DIR = os.path.join(CARROT_DATA_DIR, "cache", "dashcam")
 
 # Screen recording
 SCREEN_RECORDING_DIRS = (
-  "/data/media/0/videos",
-  "/data/media/0/screenrecord",
-  "/data/media/0/screen_recordings",
-  "/data/media/0/screenrecords",
-  "/data/media/0/ScreenRecords",
-  "/data/media/0/Movies",
+  "/userdata/media/0/videos",
+  "/userdata/media/0/screenrecord",
+  "/userdata/media/0/screen_recordings",
+  "/userdata/media/0/screenrecords",
+  "/userdata/media/0/ScreenRecords",
+  "/userdata/media/0/Movies",
   "/sdcard/Movies",
 )
 SCREEN_RECORDING_EXTS = (".mp4", ".mkv", ".avi", ".mov", ".ts", ".hevc")
@@ -80,17 +80,17 @@ WEBRTCD_URL = "http://127.0.0.1:5001/stream"
 # itself instead of behaving like an independent SSH login shell.
 TMUX_WEB_SESSION = os.environ.get("CARROT_TMUX_WEB_SESSION", "carrot-terminal")
 TMUX_CAPTURE_LINES = 160
-TMUX_START_DIR = "/data/openpilot"
+TMUX_START_DIR = "/userdata/openpilot"
 
 # Params backup file (referenced by params.backup, tools.actions.settings, features.params.routes)
-PARAMS_BACKUP_PATH = "/data/media/params_backup.json"
+PARAMS_BACKUP_PATH = os.path.join(CARROT_STATE_DIR, "params_backup.json")
 
 # UI
 UNIT_CYCLE = [1, 2, 5, 10, 50, 100]
 
 
 # Files holding USER state that must survive a repo reset. Migrated once from the
-# legacy in-repo location to CARROT_STATE_DIR under /data.
+# legacy in-repo location to CARROT_STATE_DIR.
 _LEGACY_STATE_FILES = (
   "web_settings.json",
   "setting_favorites.json",
@@ -102,7 +102,7 @@ _LEGACY_STATE_FILES = (
 
 def migrate_legacy_carrot_state() -> None:
   """One-time copy of user state from the old in-repo path (which `git clean
-  -xfd` wiped on reset/sync) to CARROT_STATE_DIR under /data. Idempotent and
+  -xfd` wiped on reset/sync) to CARROT_STATE_DIR. Idempotent and
   best-effort: copies a file only when the destination is missing, so it never
   clobbers newer settings and is safe to call on every startup."""
   try:

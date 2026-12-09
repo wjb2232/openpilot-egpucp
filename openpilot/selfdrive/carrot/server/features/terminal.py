@@ -277,7 +277,7 @@ async def handle_terminal_command_run(request: web.Request) -> web.Response:
 
 
 async def handle_download_tmux(request: web.Request) -> web.Response:
-  path = "/data/media/tmux.log"
+  path = "/userdata/media/tmux.log"
   if not os.path.exists(path):
     return web.json_response({"ok": False, "error": "file not found"}, status=404)
 

@@ -10,7 +10,7 @@ import wave
 SOUND_TIMEOUT = 4.0
 REBOOT_TIMEOUT = 15.0
 SOUND_PATH = Path(__file__).resolve().parents[1] / 'selfdrive/assets/sounds_eng/prompt.wav'
-PARAMS_PATH = Path('/data/params/d')
+PARAMS_PATH = Path('/userdata/params/d')
 
 
 def _device_only():
