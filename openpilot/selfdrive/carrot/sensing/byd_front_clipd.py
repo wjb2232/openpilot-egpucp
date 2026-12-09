@@ -1,4 +1,4 @@
-"""Save paired D9 front camera clips around fusion and avoidance events."""
+"""Save paired D9 front camera clips around fusion, avoidance and intersection events."""
 
 import argparse
 from collections import deque
@@ -28,6 +28,8 @@ MAX_EVENT_SPAN_NS = 6 * NS
 MAX_PAIR_GAP_NS = 350_000_000
 MAX_SKEW_NS = 10_000_000
 MAX_CAPTURE_AGE_NS = 400_000_000
+INTERSECTION_GAP_NS = 5 * NS
+INTERSECTION_REPEAT_NS = 20 * NS
 FPS = 10
 SAMPLE_NS = NS // FPS - 5_000_000
 WIDTH, HEIGHT = 1280, 800
@@ -62,7 +64,51 @@ class ClipWindow:
   events: list = field(default_factory=list)
 
 
-def clip_event(message, now_ns):
+class IntersectionReview:
+  def __init__(self):
+    self.last_stop_line_ns = None
+    self.recorded = {}
+
+  def event(self, event, timestamp):
+    status = event.get("status")
+    localization = event.get("localization_status")
+    if localization is None:
+      return None
+    stop_lines = event.get("ordinary_stop_line_count", 0)
+    near_stop_line = self.last_stop_line_ns is not None and timestamp - self.last_stop_line_ns <= INTERSECTION_GAP_NS
+    lost_geometry = near_stop_line and status in ("no_source", "no_fresh_geometry")
+    if not stop_lines and not lost_geometry:
+      return None
+    if stop_lines:
+      self.last_stop_line_ns = timestamp
+
+    flags = []
+    if lost_geometry:
+      flags.append("road_geometry_unavailable")
+    if localization != "aligned_map_match":
+      flags.append(localization)
+    else:
+      comparison = event.get("localization_comparison") or {}
+      match = comparison.get("items", {}).get("road_lane_match") or {}
+      lane_id = match.get("lane_id")
+      if not lane_id or not lane_id[0]:
+        flags.append("map_lane_unavailable")
+    if stop_lines and not event.get("perception_path_lane_ids"):
+      flags.append("visual_path_unavailable")
+    if status in ("ambiguous_stop_line", "no_bound_stop_line", "unconfirmed_color"):
+      flags.append(status)
+
+    signature = tuple(flags)
+    last_recorded = self.recorded.get(signature)
+    if last_recorded is not None and (near_stop_line or timestamp - last_recorded < INTERSECTION_REPEAT_NS):
+      return None
+    self.recorded = {key: stamp for key, stamp in self.recorded.items()
+                     if timestamp - stamp < INTERSECTION_REPEAT_NS}
+    self.recorded[signature] = timestamp
+    return {**event, "monotonic_ns": timestamp, "intersection_review_flags": flags}
+
+
+def clip_event(message, now_ns, intersection_review=None):
   if not message.valid:
     return None
   try:
@@ -72,6 +118,12 @@ def clip_event(message, now_ns):
   if not isinstance(event, dict):
     return None
   name, timestamp = event.get("event"), event.get("monotonic_ns")
+  if name == "byd_signal_planner" and intersection_review is not None:
+    # Use the same boot clock as VisionIPC and rlog, while retaining both sensor timestamps.
+    timestamp = message.logMonoTime
+    if 0 <= now_ns - timestamp <= PRE_NS:
+      return intersection_review.event(event, timestamp)
+    return None
   if type(timestamp) is not int or not 0 <= now_ns - timestamp <= PRE_NS:
     return None
   if name == "byd_avoidance_interrupted":
@@ -264,6 +316,7 @@ def main():
   args = parser.parse_args()
   cameras = FrontCameras()
   recorder = ClipRecorder(args.output, Params())
+  intersection_review = IntersectionReview()
   log = messaging.sub_sock("logMessage")
   stopping = False
 
@@ -280,7 +333,7 @@ def main():
       recorder.add_pair(pair)
     now = time.monotonic_ns()
     for message in messaging.drain_sock(log):
-      event = clip_event(message, now)
+      event = clip_event(message, now, intersection_review)
       if event is not None:
         recorder.trigger(event)
     recorder.finish_ready(now)

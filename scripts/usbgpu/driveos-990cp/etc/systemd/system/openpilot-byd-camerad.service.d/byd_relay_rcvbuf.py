@@ -12,6 +12,7 @@ BIN = Path('/userdata/openpilot/scripts/usbgpu/byd_camera_direct')
 SHA = '7c6f161f746c050fc45ab9a4e38ee16177a41b578b0c1885161c9d2c42574558'
 TOPICS = {b'cameraFrontNarrow', b'cameraFrontWideLeft'}
 BUFFER = 16 * 1024 * 1024
+SO_RCVBUFFORCE = getattr(socket, 'SO_RCVBUFFORCE', 33)
 assert os.uname().machine == 'aarch64'
 assert hashlib.sha256(BIN.read_bytes()).hexdigest() == SHA, 'relay binary changed'
 lib = ctypes.CDLL(None, use_errno=True)
@@ -67,7 +68,7 @@ def main():
             if found.keys()==TOPICS:
                 for name,(pid,port,s) in sorted(found.items()):
                     if not verify:
-                        s.setsockopt(socket.SOL_SOCKET,socket.SO_RCVBUF,BUFFER//2)
+                        s.setsockopt(socket.SOL_SOCKET, SO_RCVBUFFORCE, BUFFER // 2)
                     got=s.getsockopt(socket.SOL_SOCKET,socket.SO_RCVBUF)
                     if got!=BUFFER:
                         raise RuntimeError(f'{name!r} SO_RCVBUF expected {BUFFER}, got {got}')

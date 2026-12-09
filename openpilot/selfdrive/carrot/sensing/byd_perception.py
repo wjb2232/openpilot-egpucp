@@ -11,6 +11,7 @@ MAX_AGE_NS = 500_000_000
 LIGHT_COLORS = {0: "red", 1: "yellow", 2: "green"}
 FRONT_CAMERAS = (0, 1, 2, 23, 24)
 SMALL_BARRIERS = {1: "cone", 2: "warning_triangle", 3: "bollard_sleeve", 18: "cone", 19: "paper_box"}
+FLOAT32_MAX = float.fromhex("0x1.fffffep127")
 
 
 def box_of(box):
@@ -95,8 +96,14 @@ def fused_small_objects(message):
     position = [obj.relative_position.x, obj.relative_position.y, obj.relative_position.z]
     dimensions = [obj.shape.length, obj.shape.width, obj.shape.height]
     if all(map(math.isfinite, position + dimensions)) and all(d > 0 for d in dimensions):
-      items.append({"kind": kind, "score": obj.score, "oem_track_id": obj.track_id,
-                    "position_relative_m": position, "dimensions_lwh_m": dimensions})
+      item = {"kind": kind, "score": obj.score, "oem_track_id": obj.track_id,
+              "position_relative_m": position, "dimensions_lwh_m": dimensions}
+      if obj.HasField("relative_velocity"):
+        velocity = obj.relative_velocity
+        components = [velocity.x, velocity.y, velocity.z]
+        if all(abs(component) <= FLOAT32_MAX for component in components):
+          item["velocity_relative_mps"] = components
+      items.append(item)
   return sorted(items, key=lambda item: -item["score"])[:48]
 
 
@@ -104,7 +111,8 @@ def read_state(state_path=STATE_PATH):
   try:
     state = json.loads(state_path.read_bytes())
     now = time.monotonic_ns()
-    for name in ("lights", "objects", "barriers", "fused_objects"):
+    for name in ("lights", "objects", "barriers", "fused_objects", "road_geometry", "road_associations",
+                 "localization", "localization_comparison"):
       entry = state.get(name)
       if entry is not None and not 0 <= now - entry["received_ns"] < MAX_AGE_NS:
         state[name] = None

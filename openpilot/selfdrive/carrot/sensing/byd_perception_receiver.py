@@ -8,27 +8,33 @@ import selectors
 import signal
 import subprocess
 import time
+from collections import deque
 from pathlib import Path
 
+from openpilot.selfdrive.carrot.sensing.byd_localization import TOPIC as POSE_TOPIC, align_pose, localization_observation
 from openpilot.selfdrive.carrot.sensing.byd_perception import (
   MAX_AGE_NS, STATE_PATH, fused_small_objects, light_candidates, small_objects,
 )
 from openpilot.selfdrive.carrot.sensing.byd_fusion import FusionPipe, FusionSources, TOPIC, TRACKS, publish_frame
+from openpilot.selfdrive.carrot.sensing.byd_road_geometry import GEOMETRY_TOPIC, LIGHT_TOPIC, RoadFrames, road_geometry
 
 
 def receive(state_path, fusion_tap=None, partitions=("",)):
   import mfrpy
   from google.protobuf.message import DecodeError
   from landmark_mfrmsgs.landmark_mfrmsgs import MFRMessageLandmarkNavi
+  from mla_localization_mfrmsgs.mla_localization_mfrmsgs import MFRMessageMLALocalization
   from mfrpy.core.machine.subscriber import MFRSubscriberCallback
   from perception_interface_mfrmsgs.perception_interface_mfrmsgs import (
     MFRMessageObjectPerception, MFRMessagePerceptionFusionObjectResult,
   )
 
   inputs = (
-    ("lights", "/ddld/tflr_tsr", MFRMessageLandmarkNavi(), light_candidates),
+    ("lights", LIGHT_TOPIC, MFRMessageLandmarkNavi(), light_candidates),
+    ("road_geometry", GEOMETRY_TOPIC, MFRMessageLandmarkNavi(), road_geometry),
     ("objects", "/perception/vision/object", MFRMessageObjectPerception(), small_objects),
     ("barriers", "/perception/vision/traffic_barrier", MFRMessageObjectPerception(), small_objects),
+    ("localization", POSE_TOPIC, MFRMessageMLALocalization(), localization_observation),
     ("fused_objects", "/perception/fusion/smooth_object", MFRMessagePerceptionFusionObjectResult(), fused_small_objects),
   )
   if fusion_tap:
@@ -69,6 +75,10 @@ def receive(state_path, fusion_tap=None, partitions=("",)):
   signal.signal(signal.SIGINT, stop)
   state = {name: None for name, _, _, _ in inputs}
   state["fused_objects"] = None
+  state["road_associations"] = None
+  state["localization_comparison"] = None
+  poses = deque(maxlen=32)
+  road_frames = RoadFrames(MAX_AGE_NS)
   tmp = state_path.with_suffix(".tmp")
   last_sensor_stamp = {}
   tap = None
@@ -131,6 +141,10 @@ def receive(state_path, fusion_tap=None, partitions=("",)):
       if not changed and now < next_overlay:
         continue
       next_overlay = now + 50_000_000
+      association = state["road_associations"]
+      if association is not None and now - association["received_ns"] >= MAX_AGE_NS:
+        state["road_associations"] = None
+        changed = True
       for name, topic, message, convert in inputs:
         subscriber = subscribers[name]
         entry = state[name]
@@ -149,14 +163,21 @@ def receive(state_path, fusion_tap=None, partitions=("",)):
           message.proto.ParseFromString(data)
         except DecodeError:
           continue
-        sensor_stamp = message.proto.meta.sensor_timestamp_us
+        sensor_stamp = message.proto.meta.timestamp_us if topic == POSE_TOPIC else message.proto.meta.sensor_timestamp_us
         if sensor_stamp <= last_sensor_stamp.get(name, 0):
           continue
         last_sensor_stamp[name] = sensor_stamp
         state[name] = {"topic": topic, "received_ns": now - max(age_ns, 0),
                        "sensor_timestamp_us": sensor_stamp, "items": convert(message.proto)}
+        if topic == POSE_TOPIC:
+          poses.append(state[name])
+        if topic in (GEOMETRY_TOPIC, LIGHT_TOPIC):
+          association = road_frames.add(topic, message.proto, state[name], now)
+          if association is not None:
+            state["road_associations"] = association
         changed = True
       if changed:
+        state["localization_comparison"] = align_pose(poses, state["road_geometry"], now, MAX_AGE_NS)
         tmp.write_text(json.dumps({"source": "byd_ebm", **state}, allow_nan=False), encoding="utf-8")
         tmp.replace(state_path)
   finally:

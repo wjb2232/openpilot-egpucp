@@ -2668,6 +2668,7 @@ struct SmallObjectTrack {
   actualPeriodNs @19 :UInt32;
   bydMfrTrackId @21 :UInt64;
   detPxH       @20 :UInt16; # 检测框可见高 px(像素门一手值,修订 19)
+  relativeVelocityValid @22 :Bool; # vx/vy are ego-relative m/s, forward/left positive
 }
 
 struct AvoidanceTarget {

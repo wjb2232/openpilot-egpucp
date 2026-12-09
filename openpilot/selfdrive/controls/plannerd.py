@@ -22,6 +22,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_stopping_lead import Stopping
 from openpilot.selfdrive.controls.lib.lateral_planner import LateralPlanner
 import openpilot.cereal.messaging as messaging
 from openpilot.selfdrive.carrot.carrot_functions import CarrotPlanner
+from openpilot.selfdrive.carrot.sensing.byd_signal_planner import BydSignalPlanner
 from openpilot.selfdrive.carrot.radar import effective_radar_track_mode
 from openpilot.selfdrive.carrot.radar_motion.timing import front_radar_distance_delay_s
 
@@ -118,6 +119,7 @@ def main():
   byd_exec = avoidance_exec if byd_control else AvoidanceExecutor(mono_profile=True)
   byd_braking_stamp = 0
   byd_history = deque(maxlen=40)
+  byd_signals = BydSignalPlanner()
   lat_avoid = AvoidanceLateralOverlay()                   # 修订28: 横向绕行 → MPC 目标注入
   model_frame = 0
   last_longitudinal_trigger_mono_ns = 0
@@ -255,6 +257,10 @@ def main():
                        v_ego=float(car_state.vEgo), long_active=longitudinal_active, shadow=not byd_control,
                        recent_plans=list(byd_history))
       byd_braking_stamp = stamp if candidate_braking else 0
+      byd_signal = byd_signals.update(loop_start)
+      if byd_signal is not None:
+        cloudlog.event("byd_signal_planner", **byd_signal, model_frame=int(sm['modelV2'].frameId),
+                       actual_a=float(longitudinal_planner.output_a_target), long_active=longitudinal_active)
       planner_execution_time = time.monotonic() - planner_start
       longitudinal_planner.publish(
         planner_sm,

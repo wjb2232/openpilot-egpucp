@@ -100,14 +100,18 @@ class AvoidanceDecider:
       if len(ctx.d_hist) > 8:
         ctx.d_hist.pop(0)
 
-      # 闭合速度 v_rel(近端时序窗斜率;静止→0)
+      # 原厂 vx 前向为正，闭合速度取反。其余轨道沿用距离差分。
+      vx = float(tr.vx)
+      relative_velocity_valid = getattr(tr, "relativeVelocityValid", False) and math.isfinite(vx)
       v_rel = 0.0
-      if len(ctx.d_hist) >= 3:
+      if relative_velocity_valid:
+        v_rel = max(0.0, -vx)
+      elif len(ctx.d_hist) >= 3:
         (t0_, d0), (t1_, d1) = ctx.d_hist[0], ctx.d_hist[-1]
         dt = (t1_ - t0_) / 1e9
         if dt >= 0.099:                              # 三帧恰好 0.1s 也算有效窗
           v_rel = max(0.0, (d0 - d1) / dt)        # m/s 正=接近
-      moving = (abs(float(tr.vx)) > STEP_OFF_V) or (v_rel > STEP_OFF_V)
+      moving = (math.isfinite(vx) and abs(vx) > STEP_OFF_V) or v_rel > STEP_OFF_V
       if moving:
         ctx.stepoff_n += 1
       else:
@@ -125,7 +129,10 @@ class AvoidanceDecider:
       enter_kmh, maintain_kmh, ttc_entry, _px_gate = env
 
       # TTC / 静止提前带(§7.12: step-off 前不进 TTC)
-      if ctx.stepoff_n >= STEP_OFF_N:
+      if relative_velocity_valid and vx > STEP_OFF_V:
+        ttc = tau_pot = None
+        reason_pre = "receding"
+      elif ctx.stepoff_n >= STEP_OFF_N:
         ttc = d / max(v_rel, 0.05)
         tau_pot = None
         reason_pre = "stepoff"

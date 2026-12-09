@@ -242,7 +242,7 @@ def main(argv=None):
     live.sort(key=lambda t: -t.conf)
     live = live[:32]
 
-    msg = messaging.new_message("smallObjectTracks")
+    msg = messaging.new_message("smallObjectTracks", valid=True, logMonoTime=now_ns)
     st = msg.smallObjectTracks
     st.frameId = getattr(buf, "frame_id", 0) or 0
     st.modelLatencyMs = 8.0

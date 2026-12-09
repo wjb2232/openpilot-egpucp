@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """避让决策核台架断言套——每条断言锚已签判据;渐近喂帧(恒 v_rel)驱动时序窗。"""
 import sys
+from pathlib import Path
 
-sys.path.insert(0, "/data/openpilot")
-sys.path.insert(0, "/data/openpilot/openpilot/selfdrive/carrot/sensing")
-from avoidance_decider import (  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from openpilot.selfdrive.carrot.sensing.avoidance_decider import (
   AvoidanceDecider, D_check, T_ALERT_ONLY, T_COMFORT, T_EMERGENCY,
   T_OBSERVE, T_PREPARE, est_height_m)
 
@@ -121,5 +121,25 @@ s9.vEgo = 62.0                        # 落回名义上限以下?(62>60 入带�
 r = Sim(dec9, 9, A, 1.70, 62.0, 12.0).run(45.0, 6)
 ok("确认后 62≤维持65 band 仍 in_envelope(不退化告警)", r["tier"] >= T_PREPARE, r)
 
-print("\n%d PASS / %d FAIL" % (PASS, len(FAIL)))
+# 原厂融合速度在首帧可用，正向速度表示远离，零速仍走提前带。
+for vx, close, ttc, tier in ((-5.0, 5.0, 0.6, T_EMERGENCY),
+                            (5.0, 0.0, None, T_OBSERVE),
+                            (0.0, 0.0, None, T_PREPARE)):
+  dec = AvoidanceDecider(confirm_release=True)
+  tr = Tr(10, 5, 3.0, 0.8, vx=vx)
+  tr.relativeVelocityValid = True
+  tr.tExposureNs = NS
+  r = dec.decide([tr], 25.0, NS)[0][0]
+  ok(f"原厂 vx={vx}：首帧闭合速度与 TTC", (r["vRel"], r["ttcS"], r["tier"]) == (close, ttc, tier), r)
+
+for valid, vx in ((False, 0.0), (True, float("nan")), (True, float("inf"))):
+  dec = AvoidanceDecider(confirm_release=True)
+  for frame, distance in enumerate((4.0, 3.75, 3.5), 1):
+    tr = Tr(10, 5, distance, 0.8, vx=vx)
+    tr.relativeVelocityValid = valid
+    tr.tExposureNs = frame * NS
+    r = dec.decide([tr], 25.0, tr.tExposureNs)[0][0]
+  ok(f"速度不可用 valid={valid}, vx={vx}：距离差分", (r["vRel"], r["ttcS"]) == (5.0, 0.7), r)
+
+print(f"\n{PASS} PASS / {len(FAIL)} FAIL")
 sys.exit(1 if FAIL else 0)

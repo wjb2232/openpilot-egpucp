@@ -102,7 +102,8 @@ class FusionSources:
         self.next_track_id = self.next_track_id % 0xFFFFFFFF + 1
         track_id = self.next_track_id
       track_ids[oem_id] = track_id
-      targets.append((track_id, oem_id, OBJECT_CLASS[item["kind"]], x, y, item["score"], height))
+      targets.append((track_id, oem_id, OBJECT_CLASS[item["kind"]], x, y, item["score"], height,
+                      item.get("velocity_relative_mps")))
     source.track_ids = track_ids
     source.frame = FusionFrame(part, writer, stamp, sensor_us, targets, items)
 
@@ -132,12 +133,15 @@ def publish_frame(pm, messaging, frame):
     state.bydMfrSourceTimeUs = frame.sensor_us
     state.bydMfrPartition = frame.partition
     tracks = state.init("tracks", len(frame.targets))
-    for track, (ident, oem_id, kind, x, y, score, height) in zip(tracks, frame.targets, strict=True):
+    for track, (ident, oem_id, kind, x, y, score, height, velocity) in zip(tracks, frame.targets, strict=True):
       track.trackId, track.cls, track.x, track.y = ident, kind, x, y
       track.score, track.scoreFused, track.confirmed = score, score, True
       track.source, track.tExposureNs = 2, frame.timestamp_ns
       track.bydMfrTrackId = oem_id
       track.detPxH = max(1, min(65535, round(1372 * height / x)))
+      if velocity is not None:
+        track.vx, track.vy = velocity[:2]
+        track.relativeVelocityValid = True
   pm.send(TRACKS, msg)
 
 

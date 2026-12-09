@@ -1,7 +1,8 @@
 [Unit]
 Description=BYD 6G real camera -> VisionIPC camerad
-After=multi-user.target byd-camera-config.service
-Wants=byd-camera-config.service
+After=byd-camera-config.service com.byd.systemd.imageCodec.service
+Wants=byd-camera-config.service com.byd.systemd.imageCodec.service
+RequiresMountsFor=/userdata/openpilot /applog/op_deps/venv
 
 [Service]
 Type=simple

@@ -12,6 +12,9 @@ import numpy as np
 import pyray as rl
 
 from openpilot.cereal import messaging
+from openpilot.selfdrive.carrot.sensing.byd_fusion import MAX_AGE_NS as BYD_FUSION_MAX_AGE_NS, OBJECT_CLASS
+from openpilot.selfdrive.carrot.sensing.byd_perception import STATE_PATH as BYD_PERCEPTION_STATE, read_state
+from openpilot.selfdrive.ui.onroad.byd_target_projection import CameraProjection
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.text_draw import draw_text_ui_style
 
@@ -84,6 +87,9 @@ class DevTargetsOverlay:
     self._diag = {}      # 本帧成功投影到屏内的目标数(心跳里看)
     self._tl = None        # D4 §7.11 垫片: tl_detd daemon 状态(/tmp/tl_detd.json)
     self._tl_next_t = 0.0
+    self._byd_perception = None
+    self._byd_next_t = 0.0
+    self._byd_cameras: dict[bool, CameraProjection | None] = {}
 
   def close(self):
     if self._sock is not None:
@@ -98,7 +104,10 @@ class DevTargetsOverlay:
       self._sock = messaging.sub_sock("smallObjectTracks", timeout=100, conflate=True)
 
   def update(self, now: float):
-    if now >= self._tl_next_t:                       # D4 灯态(独立通道,失败不清屏)
+    if now >= self._byd_next_t:
+      self._byd_perception = read_state() if BYD_PERCEPTION_STATE.parent.is_dir() else None
+      self._byd_next_t = now + (0.1 if self._byd_perception is not None else 1.0)
+    if self._byd_perception is None and now >= self._tl_next_t:
       self._tl_next_t = now + 1.0
       try:
         with open("/tmp/tl_detd.json") as f:
@@ -108,10 +117,17 @@ class DevTargetsOverlay:
     try:
       if now >= self._param_next_t:
         self._param_next_t = now + PARAM_REFRESH_S
-        self._enabled = bool(ui_state.params.get_bool(PARAM_KEY))
+        enabled = ui_state.params.get(PARAM_KEY)
+        self._enabled = self._byd_perception is not None if enabled is None else bool(enabled)
     except Exception:
       self._enabled = False
     if not self._enabled:
+      return
+    if self._byd_perception is not None:
+      if self._sock is not None:
+        self.close()
+      self._rows = []
+      self._last_msg_t = None
       return
 
     # 修订21: 消息消费每帧执行——旧版整块被 2s 心跳节流, 检测框 2s 才刷新一次,
@@ -193,8 +209,13 @@ class DevTargetsOverlay:
       except Exception:
         pass
 
-  def render(self, rect: rl.Rectangle, model_renderer=None):   # noqa: N802
+  def render(self, rect: rl.Rectangle, model_renderer=None, frame_rect=None, frame_size=None, wide=False):
     if not self._enabled:
+      return
+    if self._byd_perception is not None:
+      if frame_rect is not None:
+        self._render_byd_boxes(frame_rect, frame_size, wide)
+      self._render_byd_perception(rect)
       return
     t0 = time.monotonic()
     if self._rows:
@@ -210,6 +231,53 @@ class DevTargetsOverlay:
         self._last_err = repr(e)[:180]
     ms = (time.monotonic() - t0) * 1000.0
     self._render_ms_max = max(self._render_ms_max * 0.99, ms)
+
+  def _render_byd_boxes(self, rect: rl.Rectangle, frame_size, wide):
+    frame = self._byd_perception.get("fused_objects")
+    if not frame or not frame["items"] or not 0 <= time.monotonic_ns() - frame["received_ns"] <= BYD_FUSION_MAX_AGE_NS:
+      return
+    if wide not in self._byd_cameras:
+      try:
+        self._byd_cameras[wide] = CameraProjection.load(wide)
+      except (OSError, ValueError, KeyError, TypeError, StopIteration, IndexError):
+        self._byd_cameras[wide] = None
+    camera = self._byd_cameras[wide]
+    if camera is None or camera.size != frame_size:
+      return
+
+    for item in frame["items"]:
+      box = camera.ground_box(item["position_relative_m"], item["dimensions_lwh_m"])
+      if box is None:
+        continue
+      left, top, right, bottom = box
+      bounds = rl.Rectangle(rect.x + left * rect.width, rect.y + top * rect.height,
+                            (right - left) * rect.width, (bottom - top) * rect.height)
+      rl.draw_rectangle_lines_ex(bounds, 3, _cls_color(OBJECT_CLASS[item["kind"]]))
+
+  def _render_byd_perception(self, rect: rl.Rectangle):
+    state = self._byd_perception
+    lights = state.get("lights")
+    objects = state.get("objects")
+    barriers = state.get("barriers")
+    fused = state.get("fused_objects")
+    light_text = "TL waiting"
+    if lights is not None:
+      colors = [item["color"] for item in lights["items"] if item["kind"] == "unit"]
+      light_text = f"TL R {colors.count('red')}  Y {colors.count('yellow')}  G {colors.count('green')}"
+    object_text = "Objects waiting"
+    if fused is not None and 0 <= time.monotonic_ns() - fused["received_ns"] <= BYD_FUSION_MAX_AGE_NS:
+      cones = sum(item["kind"] == "cone" for item in fused["items"])
+      object_text = f"Cones {cones}  Other {len(fused['items']) - cones}"
+    elif objects is not None or barriers is not None:
+      general = sum(item["kind"] == "general_obstacle" for item in (objects or barriers)["items"])
+      small_barriers = [item["kind"] for item in (barriers or objects)["items"] if item["kind"] != "general_obstacle"]
+      cones = small_barriers.count("cone")
+      object_text = f"Cones {cones}  Other {general + len(small_barriers) - cones}"
+    x, y = rect.x + rect.width - 455, rect.y + 150
+    rl.draw_rectangle_rec(rl.Rectangle(x - 14, y - 14, 344, 93), rl.Color(8, 12, 16, 205))
+    color = rl.Color(224, 224, 224, 255)
+    draw_text_ui_style("D9 " + light_text, x, y, 28.0, color, border_width=2.0, shadow_offset=2.0)
+    draw_text_ui_style(object_text, x, y + 36, 25.0, color, border_width=2.0, shadow_offset=2.0)
 
   def _render_tl_chip(self, rect: rl.Rectangle):
     # D4 §7.11 垫片 v0: 灯体/灯态小牌(右上,同旧 TARGETS 面板锚位,面板已删)
